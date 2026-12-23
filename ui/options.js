@@ -1,39 +1,32 @@
 'use strict';
-const SECTIONS = ['overview', 'protection', 'lists', 'filters', 'sites', 'general'];
-const TITLES = { overview: 'navOverview', protection: 'navProtection', lists: 'navLists', filters: 'navFilters', sites: 'navSites', general: 'navGeneral' };
+const SECTIONS = ['overview', 'protection', 'lists', 'settings'];
 
 function el(tag, props = {}, ...children) {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...children);
   return e;
 }
-const say = (text, bad = false) => { $('note').textContent = text; $('note').classList.toggle('bad', bad); };
 
-// Runs a change with every control locked, then shows the result and redraws the page.
-async function run(busyText, type, data) {
-  say(busyText);
-  document.querySelector('main').inert = true;
+// Short message at the bottom of the window. Errors stay longer.
+let noteTimer;
+function say(text, { bad = false, stay = false } = {}) {
+  clearTimeout(noteTimer);
+  $('note').textContent = text;
+  $('note').className = 'show' + (bad ? ' fail' : '');
+  if (!stay) noteTimer = setTimeout(() => $('note').classList.remove('show'), bad ? 6000 : 1800);
+}
+
+// Controls answer at once; the page is then brought in line with what was really saved.
+async function run(type, data, busyText = '') {
+  if (busyText) say(busyText, { stay: true });
   const r = await ask(type, data);
-  document.querySelector('main').inert = false;
   await render();
-  say(r.ok ? T('saved') : `${T('saveFail')}: ${r.error}`, !r.ok);
+  say(r.ok ? T('saved') : `${T('saveFail')}: ${r.error}`, { bad: !r.ok });
   return r.ok;
 }
 
-function toggle(title, hint, checked, onchange, bad = false) {
-  const input = el('input', { type: 'checkbox', checked, onchange: () => onchange(input.checked) });
-  input.setAttribute('role', 'switch');
-  return el('label', { className: 'row' },
-    el('span', { className: 'text' }, el('b', { textContent: title }), el('small', { textContent: hint, className: bad ? 'bad' : '' })), input);
-}
-function removable(title, hint, onclick, bad = false) {
-  const button = el('button', { className: 'icon-btn x', textContent: '×', title: T('remove'), onclick });
-  button.setAttribute('aria-label', `${T('remove')}: ${title}`);
-  return el('div', { className: 'row' },
-    el('span', { className: 'text' }, el('b', { textContent: title }), el('small', { textContent: hint, className: bad ? 'bad' : '' })), button);
-}
 const date = (time, options = { day: 'numeric', month: 'long' }) => new Date(time).toLocaleDateString(lang, options);
-const freshness = (l) => (l?.error ? `${T('updateFail')}: ${l.error}` : l?.updated ? T('updated', date(l.updated)) : T('builtin'));
+const short = { day: 'numeric', month: 'short' };
 
 function drawChart(days) {
   const list = Array.from({ length: 14 }, (_, i) => {
@@ -42,68 +35,148 @@ function drawChart(days) {
     return { d, n: days[new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)] ?? 0 };
   });
   const max = Math.max(1, ...list.map((x) => x.n));
-  $('bars').replaceChildren(...list.map(({ d, n }) => {
-    const bar = el('div', { className: 'bar', tabIndex: 0 }, el('i'));
-    bar.dataset.tip = `${date(d, { day: 'numeric', month: 'short' })}: ${number(n)}`;
-    bar.setAttribute('role', 'img');
+  if (!$('bars').children.length) {
+    $('bars').append(...list.map((_, i) => {
+      const bar = el('div', { className: 'bar', tabIndex: 0 }, el('i'));
+      bar.style.setProperty('--i', i);
+      bar.setAttribute('role', 'img');
+      return bar;
+    }));
+  }
+  list.forEach(({ d, n }, i) => {
+    const bar = $('bars').children[i];
+    bar.dataset.tip = `${date(d, short)}: ${number(n)}`;
     bar.setAttribute('aria-label', bar.dataset.tip);
     bar.firstChild.style.height = n ? `max(3px, ${100 * n / max}%)` : '0';
-    return bar;
+  });
+  $('from').textContent = date(list[0].d, short);
+  $('to').textContent = date(list[13].d, short);
+}
+
+// ---------- Parts that are built once and then only updated ----------
+
+const switches = GROUPS_SHOWN.map((g) => {
+  const input = el('input', { type: 'checkbox', onchange: () => run('set', { groups: { [g]: input.checked } }) });
+  input.setAttribute('role', 'switch');
+  const title = el('b'), hint = el('small');
+  $('groups').append(el('label', { className: 'row' },
+    el('span', { className: 'badge' }, svg(GROUP_ICONS[g])), el('span', { className: 'text' }, title, hint), input));
+  return { g, input, title, hint };
+});
+
+const chips = CATALOG.map((list) => {
+  const chip = el('button', { className: 'chip' });
+  chip.onclick = async () => {
+    const on = chip.getAttribute('aria-pressed') !== 'true';
+    chip.setAttribute('aria-pressed', on);
+    chip.classList.add('wait');
+    await run('sub', { ...list, on }, on ? T('updating') : '');
+    chip.classList.remove('wait');
+  };
+  $('regional').append(chip);
+  return { list, chip };
+});
+
+// Rows with a remove button. Existing rows stay in place, so only new ones appear with an animation.
+function fillRows(box, items) {
+  const old = new Map([...box.children].map((row) => [row.dataset.key, row]));
+  box.replaceChildren(...items.map(({ key, hint, bad, remove }) => {
+    let row = old.get(key);
+    if (!row) {
+      row = el('div', { className: 'row' }, el('span', { className: 'text' }, el('b', { textContent: key }), el('small')),
+        el('button', { className: 'icon-btn' }, svg('<path d="M6 6l12 12M18 6 6 18"/>', undefined, 16, 16)));
+      row.dataset.key = key;
+      row.lastChild.onclick = remove;
+    } else row.style.animation = 'none';
+    const small = row.querySelector('small');
+    small.textContent = hint ?? '';
+    small.hidden = !hint;
+    small.className = bad ? 'bad' : '';
+    row.lastChild.title = T('remove');
+    row.lastChild.setAttribute('aria-label', `${T('remove')}: ${key}`);
+    return row;
   }));
-  $('from').textContent = date(list[0].d, { day: 'numeric', month: 'short' });
-  $('to').textContent = date(list[13].d, { day: 'numeric', month: 'short' });
+}
+
+async function countRules() {
+  const [rulesets, dynamic] = await Promise.all([
+    chrome.declarativeNetRequest.getEnabledRulesets(), chrome.declarativeNetRequest.getDynamicRules(),
+  ]);
+  const fixed = await Promise.all(rulesets.map((r) => fetch(`../rules/${r}.json`).then((x) => x.json()).then((x) => x.length)));
+  return fixed.reduce((a, b) => a + b, dynamic.length);
 }
 
 async function render() {
-  const s = await chrome.storage.local.get({ groups: {}, sites: [], subs: [], lists: {}, myFilters: '', skippedRules: 0 });
-  const { value: stats } = await ask('stats');
-
-  $('nToday').textContent = number(stats?.days[today()] ?? 0);
-  $('nTotal').textContent = number(stats?.total ?? 0);
+  const [s, { value: stats }] = await Promise.all([
+    chrome.storage.local.get({ groups: {}, sites: [], subs: [], lists: {}, myFilters: '', skippedRules: 0 }), ask('stats'),
+  ]);
+  countTo($('nToday'), stats?.days[today()] ?? 0);
+  countTo($('nTotal'), stats?.total ?? 0);
   drawChart(stats?.days ?? {});
-  const rulesets = await chrome.declarativeNetRequest.getEnabledRulesets();
-  const dynamic = (await chrome.declarativeNetRequest.getDynamicRules()).length;
-  const fixed = await Promise.all(rulesets.map((r) => fetch(`../rules/${r}.json`).then((x) => x.json()).then((x) => x.length)));
-  $('nRules').textContent = number(fixed.reduce((a, b) => a + b, dynamic));
 
-  $('groups').replaceChildren(...['ads', 'privacy', 'cookies', 'links', 'strict'].map((g) =>
-    toggle(T(g), T(g + 'Hint'), s.groups[g] ?? true, (on) => run(T('saving'), 'set', { groups: { [g]: on } }))));
+  for (const { g, input, title, hint } of switches) {
+    title.textContent = T(g);
+    hint.textContent = T(g + 'Hint');
+    input.checked = s.groups[g] ?? true;
+  }
+  const core = Object.keys(LIST_URLS).map((g) => s.lists[g]);
+  const failed = core.find((l) => l?.error);
+  const oldest = Math.min(...core.map((l) => l?.updated ?? 0));
+  const age = failed ? `${T('updateFail')}: ${failed.error}` : oldest ? T('updated', date(oldest)) : T('builtin');
+  $('fresh').className = failed ? 'bad' : '';
+  $('fresh').textContent = age;
+  countRules().then((n) => { $('fresh').textContent = `${age} · ${T('rulesActive')}: ${number(n)}`; }, () => {});
 
-  $('core').replaceChildren(...Object.keys(LIST_URLS).map((g) => el('div', { className: 'row' },
-    el('span', { className: 'text' }, el('b', { textContent: LIST_NAMES[g] }),
-      el('small', { textContent: freshness(s.lists[g]), className: s.lists[g]?.error ? 'bad' : '' })))));
-  const known = new Set(CATALOG.map((c) => c.url));
-  $('regional').replaceChildren(...CATALOG.map((c) => {
-    const sub = s.subs.find((x) => x.url === c.url);
-    const names = new Intl.DisplayNames(lang, { type: 'language' });
-    return toggle(names.of(c.lang), sub?.on ? `${c.name} · ${freshness(sub)}` : c.name, Boolean(sub?.on),
-      (on) => run(T('updating'), 'sub', { ...c, on }), Boolean(sub?.on && sub.error));
-  }));
-  $('custom').replaceChildren(...s.subs.filter((x) => !known.has(x.url)).map((x) =>
-    removable(x.url, freshness(x), () => run(T('saving'), 'sub', { url: x.url, remove: true }), Boolean(x.error))));
+  const names = new Intl.DisplayNames(lang, { type: 'language' });
+  for (const { list, chip } of chips) {
+    const sub = s.subs.find((x) => x.url === list.url);
+    chip.textContent = names.of(list.lang);
+    chip.setAttribute('aria-pressed', Boolean(sub?.on));
+    chip.classList.toggle('failed', Boolean(sub?.on && sub.error));
+    chip.title = sub?.error ? `${T('updateFail')}: ${sub.error}` : sub?.updated ? `${list.name} · ${T('updated', date(sub.updated))}` : list.name;
+  }
+  const custom = s.subs.filter((x) => !CATALOG.some((c) => c.url === x.url));
+  $('customCount').textContent = custom.length || '';
+  fillRows($('custom'), custom.map((x) => ({
+    key: x.url, bad: Boolean(x.error), hint: x.error ? `${T('updateFail')}: ${x.error}` : x.updated ? T('updated', date(x.updated)) : '',
+    remove: () => run('sub', { url: x.url, remove: true }),
+  })));
   $('skipped').hidden = !s.skippedRules;
   $('skipped').textContent = T('tooMany', number(s.skippedRules));
 
+  $('filterCount').textContent = s.myFilters.split('\n').filter((l) => l.trim() && l[0] !== '!').length || '';
   if (document.activeElement !== $('myFilters')) $('myFilters').value = s.myFilters;
-  $('siteList').replaceChildren(...s.sites.toSorted().map((d) =>
-    removable(d, T('siteOff'), () => run(T('saving'), 'set', { site: d, siteAllowed: false }))));
+  fillRows($('siteList'), s.sites.toSorted().map((d) => ({ key: d, remove: () => run('set', { site: d, siteAllowed: false }) })));
 
-  const names = { _execute_action: T('keyOpen'), 'toggle-site': T('keySite'), 'pick-element': T('pick') };
+  const keyNames = { _execute_action: T('keyOpen'), 'toggle-site': T('keySite'), 'pick-element': T('pick') };
   $('keys').replaceChildren(...(await chrome.commands.getAll()).map((c) => el('div', { className: 'row' },
-    el('span', { className: 'text', textContent: names[c.name] ?? c.name }), el('kbd', { textContent: c.shortcut || '—' }))));
-  showSection();
+    el('span', { className: 'text', textContent: keyNames[c.name] ?? c.name }),
+    el('button', { textContent: c.shortcut || '—', title: T('change'), onclick: () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }) }))));
 }
 
 function showSection() {
-  const now = SECTIONS.includes(location.hash.slice(1)) ? location.hash.slice(1) : SECTIONS[0];
+  const wanted = location.hash.slice(1);
+  const now = SECTIONS.includes(wanted) ? wanted : SECTIONS[0];
   for (const id of SECTIONS) $('page-' + id).hidden = id !== now; // ids differ from the hash, so the browser does not scroll to them
-  for (const a of document.querySelectorAll('nav a')) a.classList.toggle('now', a.hash === '#' + now);
-  $('title').textContent = T(TITLES[now]);
+  for (const a of document.querySelectorAll('nav a')) {
+    const current = a.hash === '#' + now;
+    a.classList.toggle('now', current);
+    if (current) {
+      a.setAttribute('aria-current', 'page');
+      $('pill').style.width = `${a.offsetWidth}px`;
+      $('pill').style.transform = `translateX(${a.offsetLeft}px)`;
+    } else a.removeAttribute('aria-current');
+  }
 }
-addEventListener('hashchange', () => { say(''); showSection(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { showSection(); scrollTo(0, 0); });
+addEventListener('resize', showSection);
 
-$('update').onclick = () => run(T('updating'), 'update');
-$('saveFilters').onclick = () => run(T('saving'), 'filters', { text: $('myFilters').value });
+$('update').onclick = async () => {
+  $('update').disabled = true;
+  await run('update', {}, T('updating'));
+  $('update').disabled = false;
+};
+$('saveFilters').onclick = () => { $('myFilters').blur(); run('filters', { text: $('myFilters').value }, T('saving')); };
 for (const [form, type, data] of [
   ['addList', 'sub', (v) => ({ url: v })],
   ['addSite', 'set', (v) => ({ site: v, siteAllowed: true })],
@@ -111,7 +184,7 @@ for (const [form, type, data] of [
   $(form).onsubmit = async (e) => {
     e.preventDefault();
     const input = $(form).querySelector('input');
-    if (await run(T('saving'), type, data(input.value.trim()))) input.value = '';
+    if (await run(type, data(input.value.trim()), T('saving'))) input.value = '';
   };
 }
 
@@ -128,15 +201,24 @@ $('file').onchange = async () => {
   $('file').value = '';
   if (!file) return;
   try {
-    await run(T('updating'), 'import', { data: JSON.parse(await file.text()) });
+    await run('import', { data: JSON.parse(await file.text()) }, T('updating'));
   } catch (e) {
-    say(`${T('saveFail')}: ${e.message}`, true);
+    say(`${T('saveFail')}: ${e.message}`, { bad: true });
   }
 };
-$('editKeys').onclick = () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+
+// The language is chosen in the menu; an open dashboard follows it.
+chrome.storage.onChanged.addListener((changes) => {
+  if (!changes.lang) return;
+  setLang(pickLang(changes.lang.newValue));
+  showSection();
+  render();
+});
 
 (async () => {
   $('version').textContent = 'v' + chrome.runtime.getManifest().version;
-  setLang(await savedLang(), render);
+  setLang(pickLang((await chrome.storage.local.get('lang')).lang));
+  showSection();
+  ready();
   await render();
 })();

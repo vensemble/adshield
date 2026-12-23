@@ -8,25 +8,24 @@
 </head>
 <body>
   <header>
-    <img src="../icons/48.png" width="28" height="28" alt="">
     <h1>AdShield</h1>
     <button id="lang" class="icon-btn" popovertarget="langs"></button>
     <button id="settings" class="icon-btn" data-title="settings">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>
+      <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>
     </button>
   </header>
 
   <section class="hero">
     <button id="power" aria-pressed="true" data-title="power">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.300 6.800a8 8 0 1 0 11.400 0"/></svg>
+      <i class="wave"></i>
+      <svg viewBox="0 0 24 24" width="58" height="58" aria-hidden="true">
+        <path class="shield" d="M12 2.500 4.500 5.300v5.900c0 4.900 3.100 8.600 7.500 10.300 4.400-1.700 7.500-5.400 7.500-10.300V5.300z"/>
+        <path class="check" pathLength="1" d="m8.300 12 2.600 2.600 4.800-5.200"/>
+        <path class="dash" pathLength="1" d="M9 12h6"/>
+      </svg>
     </button>
     <div id="status" role="status"></div>
-  </section>
-
-  <section class="stats card">
-    <div><b id="nPage">0</b><small data-t="page"></small></div>
-    <div><b id="nToday">0</b><small data-t="today"></small></div>
-    <div><b id="nTotal">0</b><small data-t="total"></small></div>
+    <div class="here"><b id="nPage">0</b> <span data-t="blockedHere"></span></div>
   </section>
 
   <label class="row card site" id="siteRow" hidden>
@@ -34,20 +33,21 @@
     <input type="checkbox" role="switch" id="site">
   </label>
 
-  <section class="card" id="groups">
-    <label class="row"><span class="text" data-t="ads"></span><input type="checkbox" role="switch" data-group="ads"></label>
-    <label class="row"><span class="text" data-t="privacy"></span><input type="checkbox" role="switch" data-group="privacy"></label>
-    <label class="row"><span class="text" data-t="cookies"></span><input type="checkbox" role="switch" data-group="cookies"></label>
-    <label class="row"><span class="text" data-t="links"></span><input type="checkbox" role="switch" data-group="links"></label>
-    <label class="row"><span class="text" data-t="strict"></span><input type="checkbox" role="switch" data-group="strict"></label>
-  </section>
+  <section id="groups"></section>
 
-  <button id="pick" class="wide">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>
-    <span data-t="pick"></span>
-  </button>
-  <button id="reload" class="wide" data-t="reload" hidden></button>
-  <footer id="note" hidden></footer>
+  <div class="action">
+    <button id="pick" class="wide">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg>
+      <span data-t="pick"></span>
+    </button>
+    <button id="reload" class="wide main" hidden>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>
+      <span data-t="reload"></span>
+    </button>
+  </div>
+
+  <footer><span data-t="today"></span> <b id="nToday">0</b><i></i><span data-t="total"></span> <b id="nTotal">0</b></footer>
+  <div id="note" role="alert" hidden></div>
 
   <div id="langs" popover role="menu"></div>
   <script src="i18n.js"></script>

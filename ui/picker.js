@@ -14,14 +14,20 @@
   sheet.replaceSync(`
     * { box-sizing: border-box; }
     .layer { position: fixed; inset: 0; cursor: crosshair; }
-    .box { position: fixed; border: 2px solid #2dbfae; border-radius: 4px; background: #2dbfae33; pointer-events: none; transition: all .08s; }
+    .box { position: fixed; border: 2px solid #2dbfae; border-radius: 4px; background: #2dbfae33; pointer-events: none; transition: left .1s, top .1s, width .1s, height .1s, opacity .22s, transform .22s; }
+    .box.gone { opacity: 0; transform: scale(.9); background: #2dbfae; }
     .panel { position: fixed; right: 20px; bottom: 20px; width: 340px; padding: 16px; border-radius: 16px; background: #14201f; color: #e9f1f0;
-      font: 14px/1.4 "Segoe UI", system-ui, sans-serif; box-shadow: 0 18px 50px #000a; }
+      font: 14px/1.4 "Segoe UI", system-ui, sans-serif; box-shadow: 0 18px 50px #000a;
+      animation: enter .28s cubic-bezier(.2, .9, .3, 1.2); transition: opacity .2s, transform .2s; }
+    .panel.gone { opacity: 0; transform: translateY(16px); }
+    @keyframes enter { from { opacity: 0; transform: translateY(24px); } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
     .title { font-weight: 600; margin-bottom: 10px; }
     code { display: block; padding: 8px 10px; border-radius: 9px; background: #0b1413; color: #9fe8dd; font: 12px/1.4 Consolas, monospace; overflow-wrap: anywhere; max-height: 84px; overflow: auto; }
     .info { margin: 8px 0 12px; color: #9aaba8; font-size: 12px; }
     .row { display: flex; gap: 8px; margin-top: 8px; }
-    button { flex: 1; padding: 9px; border: 0; border-radius: 10px; background: #273432; color: inherit; font: inherit; cursor: pointer; }
+    button { flex: 1; padding: 9px; border: 0; border-radius: 10px; background: #273432; color: inherit; font: inherit; cursor: pointer; transition: filter .15s, transform .1s; }
+    button:active { transform: scale(.97); }
     button:hover:enabled { filter: brightness(1.2); }
     button:disabled { opacity: .4; cursor: default; }
     button:focus-visible { outline: 2px solid #7fe3d6; }
@@ -102,8 +108,9 @@
 
   async function save() {
     block.disabled = true;
-    const r = await chrome.runtime.sendMessage({ type: 'addFilter', selector }).catch((e) => ({ error: e.message }));
-    if (r?.ok) close();
+    let r;
+    try { r = await chrome.runtime.sendMessage({ type: 'addFilter', selector }); } catch (e) { r = { error: e.message }; }
+    if (r?.ok) { host.style.pointerEvents = 'none'; box.classList.add('gone'); panel.classList.add('gone'); setTimeout(close, 260); }
     else info.textContent = `${T('saveFail')}: ${r?.error ?? 'no response'}`;
   }
   function onKey(e) {

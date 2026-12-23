@@ -1,0 +1,33 @@
+name: 📺 Missed ad or broken site
+description: An ad got through, or a page does not work properly
+labels: [filters]
+body:
+  - type: input
+    id: url
+    attributes:
+      label: Page address
+      placeholder: https://example.com/article
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - An ad or tracker is not blocked
+        - The page is broken
+        - The site asks to disable the ad blocker
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What did you see? A screenshot helps.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Checks
+      options:
+        - label: The problem goes away when AdShield is turned off for the site
+        - label: No other ad blocker is installed

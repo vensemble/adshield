@@ -67,6 +67,13 @@ h1 { flex: 1; margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.2p
 .wide.main:hover svg { transform: rotate(90deg); }
 .wide svg { transition: transform .4s var(--ease); }
 
+.links { display: flex; justify-content: center; gap: 6px; margin-top: 8px; animation: rise .35s .2s var(--ease) backwards; }
+.links button {
+  padding: 6px 10px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; font-weight: 600;
+  transition: background-color .15s, color .15s;
+}
+.links button:hover { background: var(--hover); color: var(--text); }
+
 footer { display: flex; align-items: center; justify-content: center; gap: 5px; margin-top: 12px; font-size: 12px; color: var(--muted); }
 footer b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 footer i { width: 3px; height: 3px; margin: 0 6px; border-radius: 50%; background: var(--off); }

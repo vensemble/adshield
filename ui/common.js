@@ -17,6 +17,7 @@ const GROUP_ICONS = {
   strict: '<path d="M13 2.500 5 13.500h6l-1 8 8-11h-6z"/>',
 };
 const GROUPS_SHOWN = Object.keys(GROUP_ICONS);
+const SHORTS_ICON = '<rect x="6" y="2.500" width="12" height="19" rx="3"/><path d="m10.500 9 4 3-4 3z"/>'; // only in the dashboard
 
 function svg(content, viewBox = '0 0 24 24', width = 20, height = 20) {
   const el = new DOMParser().parseFromString(

@@ -55,12 +55,12 @@ function drawChart(days) {
 
 // ---------- Parts that are built once and then only updated ----------
 
-const switches = GROUPS_SHOWN.map((g) => {
+const switches = [...GROUPS_SHOWN, 'shorts'].map((g) => {
   const input = el('input', { type: 'checkbox', onchange: () => run('set', { groups: { [g]: input.checked } }) });
   input.setAttribute('role', 'switch');
   const title = el('b'), hint = el('small');
   $('groups').append(el('label', { className: 'row' },
-    el('span', { className: 'badge' }, svg(GROUP_ICONS[g])), el('span', { className: 'text' }, title, hint), input));
+    el('span', { className: 'badge' }, svg(GROUP_ICONS[g] ?? SHORTS_ICON)), el('span', { className: 'text' }, title, hint), input));
   return { g, input, title, hint };
 });
 
@@ -98,13 +98,60 @@ function fillRows(box, items) {
   }));
 }
 
+// The bundled files are large: they are counted once per version, and only those in use.
 async function countRules() {
-  const [rulesets, dynamic] = await Promise.all([
-    chrome.declarativeNetRequest.getEnabledRulesets(), chrome.declarativeNetRequest.getDynamicRules(),
+  const { version } = chrome.runtime.getManifest();
+  const [rulesets, { listRules, bundled }] = await Promise.all([
+    chrome.declarativeNetRequest.getEnabledRulesets(), chrome.storage.local.get({ listRules: 0, bundled: {} }),
   ]);
-  const fixed = await Promise.all(rulesets.map((r) => fetch(`../rules/${r}.json`).then((x) => x.json()).then((x) => x.length)));
-  return fixed.reduce((a, b) => a + b, dynamic.length);
+  const known = bundled.version === version ? bundled : { version };
+  const missing = rulesets.filter((r) => !(r in known));
+  for (const r of missing) known[r] = (await fetch(`../rules/${r}.json`).then((x) => x.json())).length;
+  if (missing.length) await chrome.storage.local.set({ bundled: known });
+  return rulesets.reduce((sum, r) => sum + known[r], listRules);
 }
+
+// ---------- Filters that will not work ----------
+
+const MAX_SHOWN = 20;
+const validCss = (selector) => {
+  try { document.createDocumentFragment().querySelector(selector); return true; } catch { return false; }
+};
+function validSelector(line) {
+  const m = SEPARATOR.exec(line);
+  if (!m || /[/$|]/.test(line.slice(0, m.index))) return true; // not a hiding rule
+  const selector = compileSelector(line.slice(m.index + m[0].length).trim()
+    .replaceAll(':-abp-has(', ':has(').replaceAll(':-abp-contains(', ':has-text(').replace(/:remove\(\)$/, ''));
+  if (selector[0] !== '{') return validCss(selector.replace(/\{[^{}]*\}$/, ''));
+  return JSON.parse(selector).steps.every(([name, value]) => (name !== 'css' && name !== 'is')
+    || validCss(/^\s*[>+~]/.test(value) ? `:scope ${value}` : value));
+}
+let checkedText = '', checkTimer;
+async function checkFilters() {
+  const text = $('myFilters').value;
+  if (text === checkedText) return;
+  checkedText = text;
+  const { rejected } = await convertLists([text]);
+  if (text !== $('myFilters').value) return; // changed in the meantime
+  const bad = [];
+  let start = 0;
+  for (const [i, raw] of text.split('\n').entries()) {
+    const line = raw.trim();
+    if (line && (rejected.has(line) || (!/^(?:!|\[|#(?:\s|$))/.test(line) && !validSelector(line)))) bad.push({ n: i + 1, line, start, end: start + raw.length });
+    start += raw.length + 1;
+  }
+  const [title, list] = $('badLines').children;
+  $('badLines').hidden = !bad.length;
+  title.textContent = T('badLines', number(bad.length));
+  list.replaceChildren(...bad.slice(0, MAX_SHOWN).map((b) => el('button', {
+    textContent: `${b.n}: ${b.line}`,
+    onclick: () => { $('myFilters').focus(); $('myFilters').setSelectionRange(b.start, b.end); },
+  })));
+}
+$('myFilters').oninput = () => {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(checkFilters, 400);
+};
 
 async function render() {
   const [s, { value: stats }] = await Promise.all([
@@ -117,7 +164,7 @@ async function render() {
   for (const { g, input, title, hint } of switches) {
     title.textContent = T(g);
     hint.textContent = T(g + 'Hint');
-    input.checked = s.groups[g] ?? true;
+    input.checked = s.groups[g] ?? g !== 'shorts';
   }
   const core = Object.keys(LIST_URLS).map((g) => s.lists[g]);
   const failed = core.find((l) => l?.error);
@@ -146,6 +193,7 @@ async function render() {
 
   $('filterCount').textContent = s.myFilters.split('\n').filter((l) => l.trim() && l[0] !== '!').length || '';
   if (document.activeElement !== $('myFilters')) $('myFilters').value = s.myFilters;
+  checkFilters();
   fillRows($('siteList'), s.sites.toSorted().map((d) => ({ key: d, remove: () => run('set', { site: d, siteAllowed: false }) })));
 
   const keyNames = { _execute_action: T('keyOpen'), 'toggle-site': T('keySite'), 'pick-element': T('pick') };
@@ -189,8 +237,8 @@ for (const [form, type, data] of [
 }
 
 $('export').onclick = async () => {
-  const { enabled, sites, groups, subs, myFilters } = await chrome.storage.local.get({ enabled: true, sites: [], groups: {}, subs: [], myFilters: '' });
-  const data = { app: 'AdShield', version: chrome.runtime.getManifest().version, settings: { enabled, sites, groups }, subs: subs.map(({ url, name, on }) => ({ url, name, on })), myFilters };
+  const { enabled, pausedUntil, sites, groups, subs, myFilters } = await chrome.storage.local.get({ enabled: true, pausedUntil: 0, sites: [], groups: {}, subs: [], myFilters: '' });
+  const data = { app: 'AdShield', version: chrome.runtime.getManifest().version, settings: { enabled: enabled || pausedUntil > 0, sites, groups }, subs: subs.map(({ url, name, on }) => ({ url, name, on })), myFilters };
   const href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   el('a', { href, download: `adshield-backup-${today()}.json` }).click();
   URL.revokeObjectURL(href);
@@ -211,6 +259,7 @@ $('file').onchange = async () => {
 chrome.storage.onChanged.addListener((changes) => {
   if (!changes.lang) return;
   setLang(pickLang(changes.lang.newValue));
+  checkedText = ''; // its message is translated as well
   showSection();
   render();
 });

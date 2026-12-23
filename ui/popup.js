@@ -1,5 +1,6 @@
 'use strict';
-const DEFAULTS = { enabled: true, sites: [], groups: {} };
+const DEFAULTS = { enabled: true, sites: [], groups: {}, pausedUntil: 0 };
+const PAUSE_MINUTES = 30;
 let state = DEFAULTS, tab, host = '';
 let pending = 0; // changes that are still being applied
 
@@ -19,12 +20,15 @@ const tiles = GROUPS_SHOWN.map((g, i) => {
 $('groups').append(...tiles);
 
 function paint() {
-  const { enabled, sites, groups } = state;
+  const { enabled, sites, groups, pausedUntil } = state;
   const siteOn = !sites.some(covers);
+  const until = pausedUntil && new Date(pausedUntil).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
   document.body.classList.toggle('off', !enabled);
   document.body.classList.toggle('paused', enabled && !siteOn);
   $('power').setAttribute('aria-pressed', enabled);
-  $('status').textContent = T(!enabled ? 'statusOff' : siteOn ? 'statusOn' : 'statusSite');
+  $('status').textContent = until ? T('statusPaused', until) : T(!enabled ? 'statusOff' : siteOn ? 'statusOn' : 'statusSite');
+  $('pause').hidden = !enabled;
+  $('report').hidden = !host;
   $('siteRow').hidden = !host;
   $('host').textContent = host;
   $('site').checked = siteOn;
@@ -40,13 +44,14 @@ function paint() {
 
 // The menu answers at once; the service worker applies the change in the background.
 async function save(change) {
-  const { enabled = state.enabled, groups, site, siteAllowed } = change;
+  const { enabled = change.pause ? false : state.enabled, groups, site, siteAllowed } = change;
+  const pausedUntil = change.pause ? Date.now() + change.pause * 60000 : change.enabled === undefined ? state.pausedUntil : 0;
   let { sites } = state;
   if (site) {
     sites = sites.filter((d) => !covers(d));
     if (siteAllowed) sites.push(site);
   }
-  state = { enabled, sites, groups: { ...state.groups, ...groups } };
+  state = { enabled, sites, groups: { ...state.groups, ...groups }, pausedUntil };
   paint();
   $('note').hidden = true;
   pending++;
@@ -72,6 +77,22 @@ $('power').onclick = () => {
 $('site').onchange = () => save({ site: host, siteAllowed: !$('site').checked });
 $('reload').onclick = () => { chrome.tabs.reload(tab.id); window.close(); };
 $('settings').onclick = () => { chrome.runtime.openOptionsPage(); window.close(); };
+$('pause').onclick = () => save({ pause: PAUSE_MINUTES });
+// Opens the issue form on GitHub. Only the site name is filled in, never the full address of the page.
+$('report').onclick = () => {
+  const off = GROUPS_SHOWN.filter((g) => state.groups[g] === false);
+  const browser = navigator.userAgentData?.brands.map((b) => `${b.brand} ${b.version}`).find((b) => /^Chromium/.test(b)) ?? 'unknown browser';
+  const details = `\n\nAdShield ${chrome.runtime.getManifest().version}, ${browser}, turned off: ${off.join(', ') || 'nothing'}`;
+  const form = new URLSearchParams({ template: 'missed-ad.yml', url: `https://${host}/`, details });
+  chrome.tabs.create({ url: `${chrome.runtime.getManifest().homepage_url}/issues/new?${form}` });
+  window.close();
+};
+// A pause may end while the menu is open.
+chrome.storage.onChanged.addListener(async (changes) => {
+  if (!changes.pausedUntil || pending) return;
+  state = await chrome.storage.local.get(DEFAULTS);
+  paint();
+});
 $('pick').onclick = async () => {
   const r = await ask('pick', { tabId: tab.id });
   if (r.ok) { window.close(); return; }

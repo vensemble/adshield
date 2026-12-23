@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>AdShield</title>
+<link rel="icon" href="../icons/48.png">
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <nav>
+    <div class="brand"><img src="../icons/48.png" width="30" height="30" alt=""><b>AdShield</b></div>
+    <a href="#overview" data-t="navOverview"></a>
+    <a href="#protection" data-t="navProtection"></a>
+    <a href="#lists" data-t="navLists"></a>
+    <a href="#filters" data-t="navFilters"></a>
+    <a href="#sites" data-t="navSites"></a>
+    <a href="#general" data-t="navGeneral"></a>
+    <small id="version"></small>
+  </nav>
+
+  <main>
+    <header>
+      <h1 id="title"></h1>
+      <span id="note" role="status"></span>
+      <button id="lang" class="icon-btn" popovertarget="langs"></button>
+    </header>
+
+    <section id="page-overview">
+      <div class="tiles">
+        <div class="card"><small data-t="today"></small><b id="nToday"></b></div>
+        <div class="card"><small data-t="total"></small><b id="nTotal"></b></div>
+        <div class="card"><small data-t="rulesActive"></small><b id="nRules"></b></div>
+      </div>
+      <div class="card chart">
+        <h2 data-t="chartTitle"></h2>
+        <div id="bars"></div>
+        <div class="axis"><span id="from"></span><span id="to"></span></div>
+      </div>
+      <p class="hint" data-t="statsHint"></p>
+    </section>
+
+    <section id="page-protection">
+      <div class="card" id="groups"></div>
+    </section>
+
+    <section id="page-lists">
+      <div class="head"><h2 data-t="listsCore"></h2><button id="update" class="btn" data-t="update"></button></div>
+      <div class="card" id="core"></div>
+      <h2 data-t="listsRegional"></h2>
+      <div class="card" id="regional"></div>
+      <h2 data-t="listsCustom"></h2>
+      <form id="addList" class="inline"><input type="url" required placeholder="https://example.com/list.txt" data-title="listsCustom"><button class="btn" data-t="add"></button></form>
+      <div class="card" id="custom"></div>
+      <p class="hint bad" id="skipped" hidden></p>
+    </section>
+
+    <section id="page-filters">
+      <p class="hint" data-t="filtersHint"></p>
+      <textarea id="myFilters" spellcheck="false" data-title="navFilters" placeholder="example.com##.banner&#10;||ads.example.com^"></textarea>
+      <button id="saveFilters" class="btn main" data-t="save"></button>
+    </section>
+
+    <section id="page-sites">
+      <p class="hint" data-t="sitesHint"></p>
+      <form id="addSite" class="inline"><input required placeholder="example.com" data-title="navSites"><button class="btn" data-t="add"></button></form>
+      <div class="card" id="siteList"></div>
+    </section>
+
+    <section id="page-general">
+      <h2 data-t="backup"></h2>
+      <div class="inline"><button id="export" class="btn" data-t="export"></button><button id="import" class="btn" data-t="import"></button><input type="file" id="file" accept=".json" hidden></div>
+      <h2 data-t="shortcuts"></h2>
+      <div class="card" id="keys"></div>
+      <div class="inline"><button id="editKeys" class="btn" data-t="change"></button></div>
+    </section>
+  </main>
+
+  <div id="langs" popover role="menu"></div>
+  <script src="i18n.js"></script>
+  <script src="common.js"></script>
+  <script src="../lists.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,611 @@
+'use strict';
+importScripts('lists.js');
+
+const BASE = Object.keys(LIST_URLS); // built-in lists: ads, privacy, cookies
+const GROUPS = [...BASE, 'subs', 'mine']; // plus subscribed lists and the user's own filters
+const STATIC_ONLY = ['strict', 'links']; // rulesets that never need downloading
+const DEFAULTS = {
+  enabled: true,
+  sites: [],
+  groups: { ads: true, privacy: true, cookies: true, strict: true, links: true },
+};
+const BADGE_COLOR = '#0f766e';
+const SITE_RULE = 1; // rule id for excluded sites; list rules start at 10
+
+let settingsPromise;
+function getSettings() {
+  settingsPromise ??= chrome.storage.local.get(DEFAULTS)
+    .then((s) => ({ ...s, groups: { ...DEFAULTS.groups, ...s.groups } }));
+  return settingsPromise;
+}
+
+// Every change runs strictly one after another, so quick clicks cannot overwrite each other.
+let queue = Promise.resolve();
+function serial(task) {
+  const run = queue.then(task);
+  queue = run.catch((e) => console.error('AdShield:', e));
+  return run;
+}
+
+// ---------- Cosmetic data ----------
+
+// Data is stored in small pieces so that a page only reads what it needs:
+// core - shared data, index - selectors by token, popups - ad domains for new tabs,
+// spec_N - rules and exceptions (x) for individual sites.
+const LAYOUT = 4; // bump when the layout changes: the data is then rebuilt automatically
+const SHARDS = 256;
+const SPEC_KEYS = Array.from({ length: SHARDS }, (_, i) => 'spec_' + i);
+
+function shardOf(key) {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+  return SPEC_KEYS[(h >>> 0) % SHARDS];
+}
+
+function pack(cosmetic) {
+  const out = { core: { layout: LAYOUT, unhide: cosmetic.mine?.globalExcept ?? [] }, index: {}, popups: [] };
+  for (const k of SPEC_KEYS) out[k] = {};
+  const site = (host) => (out[shardOf(host)][host] ??= {});
+  for (const g of GROUPS) {
+    const { index = {}, always = [], specific = {}, except = {}, noHide = [], noGeneric = [], popups = [] } = cosmetic[g] ?? {};
+    const entries = Object.entries(index);
+    out.core[g] = {
+      always, noHide, noGeneric,
+      partial: entries.filter(([t]) => t[0] === '~').map(([t, s]) => [t.slice(1), s]),
+    };
+    // One line per token: 'token' (is its own selector) or 'token\tselector\tselector'.
+    out.index[g] = entries.filter(([t]) => t[0] !== '~')
+      .map(([t, s]) => (s.length === 1 && s[0] === t ? t : [t, ...s.map((x) => x.replaceAll('\t', ' '))].join('\t')))
+      .join('\n');
+    out.popups.push(...popups);
+    for (const [host, list] of Object.entries(specific)) site(host)[g] = list;
+    for (const [host, list] of Object.entries(except)) (site(host).x ??= []).push(...list);
+  }
+  return out;
+}
+
+let corePromise, indexPromise, popupsPromise;
+const shards = new Map();
+function forgetData() {
+  corePromise = indexPromise = popupsPromise = undefined;
+  shards.clear();
+}
+
+async function rebuildData() {
+  const stored = await chrome.storage.local.get(GROUPS.map((g) => 'cos_' + g));
+  const cosmetic = Object.fromEntries(GROUPS.map((g) => [g, stored['cos_' + g]]));
+  if (BASE.some((g) => !cosmetic[g])) {
+    // Not downloaded yet: use the lists shipped with the extension.
+    const bundled = await fetch(chrome.runtime.getURL('data/cosmetic.json')).then((r) => r.json());
+    for (const g of BASE) cosmetic[g] ??= bundled[g];
+  }
+  const data = pack(cosmetic);
+  await chrome.storage.local.set(data);
+  forgetData();
+  return data.core;
+}
+
+async function readCore() {
+  let { core } = await chrome.storage.local.get('core');
+  if (core?.layout !== LAYOUT) core = await rebuildData();
+  for (const g of GROUPS) {
+    core[g].noHide = new Set(core[g].noHide);
+    core[g].noGeneric = new Set(core[g].noGeneric);
+  }
+  return core;
+}
+function loadCore() {
+  if (!corePromise) {
+    const own = readCore().catch((e) => { if (corePromise === own) corePromise = undefined; throw e; });
+    corePromise = own;
+  }
+  return corePromise;
+}
+
+async function readIndex() {
+  await loadCore(); // makes sure the data has been laid out
+  const { index } = await chrome.storage.local.get('index');
+  return Object.fromEntries(GROUPS.map((g) => {
+    const map = new Map();
+    for (const line of index[g].split('\n')) {
+      const i = line.indexOf('\t');
+      map.set(i < 0 ? line : line.slice(0, i), line);
+    }
+    return [g, map];
+  }));
+}
+function loadIndex() {
+  indexPromise ??= readIndex().catch((e) => { indexPromise = undefined; throw e; });
+  return indexPromise;
+}
+
+function loadPopups() {
+  popupsPromise ??= loadCore().then(() => chrome.storage.local.get('popups')).then((s) => new Set(s.popups))
+    .catch((e) => { popupsPromise = undefined; throw e; });
+  return popupsPromise;
+}
+
+async function loadSpecific(keys) {
+  const missing = [...new Set(keys.map(shardOf))].filter((n) => !shards.has(n));
+  if (missing.length) {
+    const stored = await chrome.storage.local.get(missing);
+    for (const n of missing) shards.set(n, stored[n] ?? {});
+  }
+  return keys.map((k) => shards.get(shardOf(k))?.[k]).filter(Boolean);
+}
+
+// a.b.co.uk -> the domain itself, every parent and "b.*" forms
+function hostKeys(host) {
+  const parts = host.split('.');
+  const keys = [];
+  for (let i = 0; i < parts.length; i++) {
+    const suffix = parts.slice(i);
+    keys.push(suffix.join('.'));
+    if (suffix.length > 1) keys.push(suffix.slice(0, -1).join('.') + '.*');
+    if (suffix.length > 2) keys.push(suffix.slice(0, -2).join('.') + '.*');
+  }
+  return keys;
+}
+const isAllowed = (host, sites) => sites.length > 0 && hostKeys(host).some((k) => sites.includes(k));
+
+function hostOf(url) {
+  try { return new URL(url).hostname; } catch { return ''; }
+}
+
+// '@a.b.com' -> '@a.b.com', '@b.com': a rule may be written for the parent domain.
+function expandToken(token) {
+  if (token[0] !== '@') return [token];
+  const parts = token.slice(1).split('.');
+  return parts.slice(0, -1).map((_, i) => '@' + parts.slice(i).join('.'));
+}
+
+// tokens === null: first request of a page. Otherwise: new tokens found on it.
+async function selectorsFor(host, groups, tokens) {
+  const core = await loadCore();
+  const keys = hostKeys(host);
+  const active = GROUPS.filter((g) => groups[g] ?? true);
+  if (GROUPS.some((g) => keys.some((k) => core[g].noHide.has(k)))) return { selectors: [], generic: false };
+
+  const generic = !GROUPS.some((g) => keys.some((k) => core[g].noGeneric.has(k)));
+  const own = await loadSpecific(keys);
+  const found = new Set();
+  const addAll = (list) => list?.forEach((s) => found.add(s));
+  if (!tokens) {
+    if (generic) for (const g of active) addAll(core[g].always);
+    for (const site of own) for (const g of active) addAll(site[g]);
+  } else if (generic) {
+    const index = await loadIndex();
+    const wanted = tokens.flatMap(expandToken);
+    const names = tokens.filter((t) => t[0] === '.' || t[0] === '#').join('\n');
+    for (const g of active) {
+      for (const t of wanted) {
+        const line = index[g].get(t);
+        if (line === t) found.add(t);
+        else if (line) addAll(line.split('\t').slice(1));
+      }
+      for (const [part, list] of core[g].partial) if (names.includes(part)) addAll(list);
+    }
+  }
+  if (found.size) {
+    for (const site of own) site.x?.forEach((s) => found.delete(s));
+    core.unhide.forEach((s) => found.delete(s));
+  }
+  return { selectors: [...found], generic };
+}
+
+function insertHidingCss(sender, selectors) {
+  chrome.scripting.insertCSS({
+    target: { tabId: sender.tab.id, documentIds: [sender.documentId] },
+    // One rule per selector: an error in one does not break the others.
+    css: selectors.map((s) => s + '{display:none!important}').join('\n'),
+    origin: 'USER',
+  }).catch(() => {}); // the tab may already be closed
+}
+
+async function hide(sender, tokens) {
+  loadCore().catch(() => {}); // read at the same time as the settings
+  const { enabled, sites, groups } = await getSettings();
+  if (!enabled || !sender.tab || isAllowed(hostOf(sender.tab.url ?? sender.url), sites)) return false;
+  const { selectors, generic } = await selectorsFor(hostOf(sender.url), groups, tokens);
+  if (selectors.length) insertHidingCss(sender, selectors); // the page does not wait for this
+  if (!tokens && generic) loadIndex().catch(() => {}); // will be needed shortly
+  return generic;
+}
+
+// ---------- Applying settings ----------
+
+const MAX_LIST_RULES = 29900; // Chromium allows 30000 dynamic rules
+
+function sitePattern(host) {
+  const exact = /^[\d.]+$/.test(host) || host.startsWith('[');
+  return exact ? `*://${host}/*` : `*://*.${host}/*`;
+}
+
+async function replaceListRules(rules) {
+  const removeRuleIds = (await chrome.declarativeNetRequest.getDynamicRules())
+    .map((r) => r.id).filter((id) => id !== SITE_RULE);
+  // A single invalid rule rejects the whole set: drop it and try again.
+  for (let bad = 0; ; bad++) {
+    try {
+      await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules: rules });
+      return;
+    } catch (e) {
+      const id = Number(/rule with id (\d+)/i.exec(e.message)?.[1]);
+      const rest = rules.filter((r) => r.id !== id);
+      if (bad >= 100 || rest.length === rules.length) throw e;
+      rules = rest;
+    }
+  }
+}
+
+async function apply() {
+  const { enabled, sites, groups } = await getSettings();
+  const { lists = {}, applied, customStamp = 0 } = await chrome.storage.local.get(['lists', 'applied', 'customStamp']);
+  const on = (g) => enabled && (groups[g] ?? true);
+
+  await chrome.declarativeNetRequest.updateDynamicRules({
+    removeRuleIds: [SITE_RULE],
+    addRules: sites.length ? [{
+      id: SITE_RULE,
+      priority: 100,
+      action: { type: 'allowAllRequests' },
+      condition: { requestDomains: sites, resourceTypes: ['main_frame'] },
+    }] : [],
+  });
+
+  // Rewriting thousands of rules is only needed when the lists or their selection changed.
+  const downloaded = BASE.map((g) => lists[g]?.updated ?? 0);
+  const stamp = JSON.stringify([chrome.runtime.getManifest().version, downloaded, customStamp, enabled, groups]);
+  if (stamp !== applied) {
+    await chrome.storage.local.remove('applied');
+    // The user's own filters come first, so the limit can never push them out.
+    const active = ['mine', ...BASE.filter((g) => lists[g]?.updated), 'subs'].filter(on);
+    const stored = await chrome.storage.local.get(active.map((g) => 'rules_' + g));
+    const rules = active.flatMap((g) => stored['rules_' + g] ?? []);
+    await replaceListRules(rules.slice(0, MAX_LIST_RULES).map((r, i) => ({ ...r, id: i + 10 })));
+    // Bundled lists are only needed until fresh ones have been downloaded.
+    const all = [...BASE, ...STATIC_ONLY];
+    const enable = all.filter((g) => on(g) && !lists[g]?.updated);
+    await chrome.declarativeNetRequest.updateEnabledRulesets({
+      enableRulesetIds: enable,
+      disableRulesetIds: all.filter((g) => !enable.includes(g)),
+    });
+    await chrome.storage.local.set({ applied: stamp, skippedRules: Math.max(0, rules.length - MAX_LIST_RULES) });
+  }
+
+  await chrome.scripting.unregisterContentScripts();
+  if (on('ads')) {
+    await chrome.scripting.registerContentScripts([{
+      id: 'youtube',
+      matches: ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'],
+      ...(sites.length && { excludeMatches: sites.map(sitePattern) }),
+      js: ['youtube.js'],
+      world: 'MAIN',
+      runAt: 'document_start',
+      allFrames: true,
+      persistAcrossSessions: true,
+    }]);
+  }
+  await chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: enabled });
+  await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
+}
+
+async function saveSettings(change) {
+  await chrome.storage.local.set(change);
+  settingsPromise = undefined;
+}
+
+function setState({ enabled, groups, site, siteAllowed }) {
+  return serial(async () => {
+    const s = structuredClone(await getSettings());
+    if (enabled !== undefined) s.enabled = Boolean(enabled);
+    if (groups) for (const g of Object.keys(DEFAULTS.groups)) if (g in groups) s.groups[g] = Boolean(groups[g]);
+    if (site) {
+      const host = normalizeHost(site);
+      if (!host) throw new Error('invalid site');
+      // Also drop the parent domain, otherwise the site would stay excluded.
+      s.sites = s.sites.filter((d) => !hostKeys(host).includes(d));
+      if (siteAllowed) s.sites.push(host);
+    }
+    await saveSettings(s);
+    await apply();
+  });
+}
+
+function normalizeHost(text) {
+  const host = hostOf(/^https?:\/\//i.test(text) ? text : 'http://' + String(text).trim());
+  return /^[a-z0-9.-]+$/.test(host) ? host.replace(/^www\./, '') : '';
+}
+
+// ---------- User filters and subscriptions ----------
+
+const subKey = (url) => 'sub:' + url;
+
+// Converts the user's filters and subscribed lists. Must run inside serial().
+async function compileCustom() {
+  const { myFilters = '', subs = [] } = await chrome.storage.local.get(['myFilters', 'subs']);
+  const active = subs.filter((s) => s.on);
+  const texts = await chrome.storage.local.get(active.map((s) => subKey(s.url)));
+  // Own filters get a higher priority, so they win over every list.
+  const mine = await convertLists([myFilters], 3);
+  const other = await convertLists(active.map((s) => texts[subKey(s.url)]).filter(Boolean));
+
+  const before = await chrome.storage.local.get(['rules_mine', 'rules_subs']);
+  const after = { rules_mine: mine.rules, rules_subs: other.rules };
+  await chrome.storage.local.set({ ...after, cos_mine: mine.cosmetic, cos_subs: other.cosmetic });
+  if (JSON.stringify([before.rules_mine ?? [], before.rules_subs ?? []]) !== JSON.stringify([mine.rules, other.rules])) {
+    await chrome.storage.local.set({ customStamp: Date.now() });
+  }
+  await rebuildData();
+  await apply();
+}
+
+const setFilters = (text) => serial(async () => {
+  await chrome.storage.local.set({ myFilters: String(text).slice(0, 1e6) });
+  await compileCustom();
+});
+
+function addPickedFilter(sender, selector) {
+  const host = normalizeHost(sender.tab?.url ?? '');
+  if (!host || typeof selector !== 'string' || !selector || selector.length > 2000 || /[\r\n{}]/.test(selector)) {
+    throw new Error('invalid selector');
+  }
+  insertHidingCss(sender, [selector]);
+  return serial(async () => {
+    const { myFilters = '' } = await chrome.storage.local.get('myFilters');
+    const line = `${host}##${selector}`;
+    if (myFilters.split('\n').includes(line)) return;
+    await chrome.storage.local.set({ myFilters: (myFilters.trimEnd() + '\n' + line).trimStart() + '\n' });
+    await compileCustom();
+  });
+}
+
+async function downloadSub(sub) {
+  try {
+    const text = await downloadList(sub.url, false);
+    await chrome.storage.local.set({ [subKey(sub.url)]: text });
+    return { ...sub, updated: Date.now(), error: undefined };
+  } catch (e) {
+    return { ...sub, error: e.message }; // the previously downloaded copy stays in use
+  }
+}
+
+// Turns a list on or off; unknown URLs are added as custom lists.
+async function setSub({ url, name, on = true, remove = false }) {
+  const u = new URL(url);
+  if (u.protocol !== 'https:') throw new Error('invalid address');
+  let sub = { url: u.href, name: String(name || u.hostname).slice(0, 80), on };
+  if (on && !remove) {
+    sub = await downloadSub(sub);
+    if (sub.error) throw new Error(sub.error);
+  }
+  await serial(async () => {
+    const { subs = [] } = await chrome.storage.local.get('subs');
+    const at = subs.findIndex((s) => s.url === sub.url);
+    if (remove) subs.splice(at, at < 0 ? 0 : 1);
+    else if (at < 0) subs.push(sub);
+    else subs[at] = { ...subs[at], ...sub, name: subs[at].name };
+    if (remove || !on) await chrome.storage.local.remove(subKey(sub.url));
+    await chrome.storage.local.set({ subs });
+    await compileCustom();
+  });
+}
+
+async function importBackup(data) {
+  if (data?.app !== 'AdShield' || typeof data.settings !== 'object') throw new Error('not an AdShield backup');
+  const { enabled = true, sites = [], groups = {} } = data.settings;
+  await serial(async () => {
+    await saveSettings({
+      enabled: Boolean(enabled),
+      sites: [...new Set(sites.map(normalizeHost).filter(Boolean))],
+      groups: Object.fromEntries(Object.keys(DEFAULTS.groups).map((g) => [g, groups[g] !== false])),
+    });
+    const subs = (data.subs ?? []).filter((s) => /^https:\/\//.test(s?.url))
+      .map((s) => ({ url: new URL(s.url).href, name: String(s.name ?? s.url).slice(0, 80), on: Boolean(s.on) }));
+    await chrome.storage.local.set({ subs, myFilters: String(data.myFilters ?? '').slice(0, 1e6) });
+    await compileCustom();
+  });
+  await updateOnce();
+}
+
+// ---------- Weekly list updates ----------
+
+const WEEK = 7 * 24 * 60 * 60000;
+
+async function updateLists() {
+  // Each group updates on its own: one unavailable server does not hold back the others.
+  const { subs = [] } = await chrome.storage.local.get('subs');
+  const [base, freshSubs] = await Promise.all([
+    Promise.allSettled(BASE.map((g) => Promise.all(LIST_URLS[g].map((url) => downloadList(url))))),
+    Promise.all(subs.map((s) => (s.on ? downloadSub(s) : s))),
+  ]);
+  const errors = [];
+  const update = { status: {} };
+  for (const [i, g] of BASE.entries()) {
+    try {
+      if (base[i].status === 'rejected') throw base[i].reason;
+      const { rules, cosmetic } = await convertLists(base[i].value);
+      if (rules.length < 300) throw new Error(`unexpected number of rules: ${rules.length}`);
+      Object.assign(update, { ['rules_' + g]: rules, ['cos_' + g]: cosmetic });
+      update.status[g] = { updated: Date.now(), rules: rules.length };
+    } catch (e) {
+      errors.push(e);
+      update.status[g] = { error: e.message };
+    }
+    await new Promise((r) => setTimeout(r)); // let open pages get their answers in between
+  }
+  const { status, ...data } = update;
+  await serial(async () => {
+    const { lists = {}, subs: current = [] } = await chrome.storage.local.get(['lists', 'subs']);
+    for (const g of BASE) lists[g] = status[g].error ? { ...lists[g], ...status[g] } : status[g];
+    // Lists may have been switched while downloading: only refresh those that still exist.
+    const merged = current.map((s) => {
+      const fresh = freshSubs.find((f) => f.url === s.url);
+      return fresh && s.on ? { ...s, updated: fresh.updated, error: fresh.error } : s;
+    });
+    await chrome.storage.local.set({ ...data, lists, subs: merged });
+    await compileCustom();
+  });
+  if (errors.length === BASE.length) throw errors[0];
+}
+
+let updating;
+function updateOnce() {
+  updating ??= updateLists().finally(() => { updating = undefined; });
+  return updating;
+}
+
+async function updateIfDue() {
+  const { lists = {} } = await chrome.storage.local.get('lists');
+  if (BASE.some((g) => lists[g]?.error || Date.now() - (lists[g]?.updated ?? 0) >= WEEK)) await updateOnce();
+}
+const tryUpdate = () => updateIfDue().catch((e) => console.warn('AdShield: lists not updated:', e));
+
+// Checked every 6 hours, so a failed update is retried soon rather than a week later.
+async function schedule() {
+  if (!await chrome.alarms.get('lists')) {
+    await chrome.alarms.create('lists', { delayInMinutes: 5, periodInMinutes: 360 });
+  }
+}
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'lists') tryUpdate(); });
+
+chrome.runtime.onInstalled.addListener(() => {
+  loadCore().catch((e) => console.error('AdShield:', e)); // lay out the data ahead of time
+  schedule();
+  chrome.contextMenus.removeAll(() => chrome.contextMenus.create({
+    id: 'pick', title: 'Block element…', contexts: ['all'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  }));
+  serial(apply).then(tryUpdate, () => {});
+});
+chrome.runtime.onStartup.addListener(() => {
+  // Rules and scripts persist between sessions, there is no need to apply them again.
+  chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
+  schedule();
+});
+
+// ---------- Element picker, menu and shortcuts ----------
+
+const startPicker = (tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ['ui/i18n.js', 'ui/picker.js'] });
+
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === 'pick' && tab) startPicker(tab.id).catch(() => {}); // not allowed on browser pages
+});
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (!/^https?:/.test(tab?.url ?? '')) return;
+  if (command === 'pick-element') startPicker(tab.id).catch(() => {});
+  if (command === 'toggle-site') {
+    const { sites } = await getSettings();
+    const site = hostOf(tab.url).replace(/^www\./, '');
+    await setState({ site, siteAllowed: !isAllowed(site, sites) });
+    chrome.tabs.reload(tab.id);
+  }
+});
+
+// ---------- Statistics (numbers only, never leave the device) ----------
+
+let statsPromise, seenPromise;
+const loadStats = () => (statsPromise ??= chrome.storage.local.get({ stats: { total: 0, since: Date.now(), days: {} } }).then((s) => s.stats));
+const loadSeen = () => (seenPromise ??= chrome.storage.session.get({ seen: {} }).then((s) => s.seen));
+const dayKey = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+// Chromium keeps the number of blocked requests per tab on the badge. We add only what is new since last time.
+async function countBlocked(tabId, badge) {
+  const [seen, stats] = await Promise.all([loadSeen(), loadStats()]);
+  const n = Number(await badge) || 0;
+  const added = n - (seen[tabId] ?? 0);
+  if (added <= 0) return;
+  seen[tabId] = n;
+  const day = dayKey();
+  stats.total += added;
+  stats.days[day] = (stats.days[day] ?? 0) + added;
+  for (const old of Object.keys(stats.days).sort().slice(0, -30)) delete stats.days[old];
+  await Promise.all([chrome.storage.session.set({ seen }), chrome.storage.local.set({ stats })]);
+}
+async function forgetTab(tabId) {
+  const seen = await loadSeen();
+  if (!(tabId in seen)) return;
+  delete seen[tabId];
+  await chrome.storage.session.set({ seen });
+}
+
+// Statistics wait a second, so they never compete with hiding ads on a page that is just opening.
+let pending = [], statsTimer, statsQueue = Promise.resolve();
+function later(task) {
+  pending.push(task);
+  statsTimer ??= setTimeout(flushStats, 1000);
+}
+function flushStats() {
+  clearTimeout(statsTimer);
+  statsTimer = undefined;
+  for (const task of pending.splice(0)) statsQueue = statsQueue.then(task).catch(() => {});
+  return statsQueue;
+}
+function noteBlocked(tabId) {
+  const badge = chrome.action.getBadgeText({ tabId }).catch(() => ''); // read now: the next page resets it
+  later(() => countBlocked(tabId, badge));
+}
+const isMainPage = (d) => d.frameId === 0 && d.documentLifecycle !== 'prerender';
+
+// ---------- Ad pop-up tabs ----------
+
+const openedTabs = new Map(); // tabId -> host of the site that opened the tab
+
+async function checkPopup(tabId, url, opener) {
+  const host = hostOf(url);
+  if (!host) return;
+  const { enabled, sites, groups } = await getSettings();
+  if (!enabled || !groups.ads || isAllowed(opener, sites)) return;
+  const popups = await loadPopups();
+  if (hostKeys(host).some((k) => popups.has(k)) && !hostKeys(opener).includes(host)) {
+    openedTabs.delete(tabId);
+    await chrome.tabs.remove(tabId);
+  }
+}
+
+chrome.webNavigation.onCreatedNavigationTarget.addListener(async (d) => {
+  openedTabs.set(d.tabId, '');
+  const src = await chrome.tabs.get(d.sourceTabId).catch(() => null);
+  const opener = hostOf(src?.url ?? '');
+  if (openedTabs.has(d.tabId)) openedTabs.set(d.tabId, opener);
+  checkPopup(d.tabId, d.url, opener).catch(() => {});
+});
+chrome.webNavigation.onBeforeNavigate.addListener((d) => {
+  if (!isMainPage(d)) return;
+  noteBlocked(d.tabId);
+  if (openedTabs.has(d.tabId)) checkPopup(d.tabId, d.url, openedTabs.get(d.tabId)).catch(() => {});
+});
+chrome.webNavigation.onCommitted.addListener((d) => { if (isMainPage(d)) later(() => forgetTab(d.tabId)); });
+chrome.webNavigation.onCompleted.addListener((d) => {
+  if (!isMainPage(d)) return;
+  noteBlocked(d.tabId);
+  // The page has loaded: from now on this is a normal tab.
+  if (d.url !== 'about:blank') openedTabs.delete(d.tabId);
+});
+chrome.tabs.onRemoved.addListener((id) => {
+  openedTabs.delete(id);
+  later(() => forgetTab(id));
+});
+
+// ---------- Messages ----------
+
+const PAGE_ACTIONS = { // only from the extension's own pages
+  set: setState,
+  update: () => updateOnce(),
+  filters: (m) => setFilters(m.text),
+  sub: setSub,
+  import: (m) => importBackup(m.data),
+  pick: (m) => startPicker(m.tabId),
+  stats: async (m) => { if (m.tabId) noteBlocked(m.tabId); await flushStats(); return loadStats(); },
+};
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg.type === 'hide') {
+    hide(sender, msg.tokens ?? null).then(reply, () => reply(false)); // the tab may already be closed
+    return true;
+  }
+  const action = msg.type === 'addFilter' ? () => addPickedFilter(sender, msg.selector)
+    : sender.url?.startsWith(chrome.runtime.getURL('')) && Object.hasOwn(PAGE_ACTIONS, msg.type) ? () => PAGE_ACTIONS[msg.type](msg) : null;
+  if (!action) return false;
+  Promise.resolve().then(action).then((value) => reply({ ok: true, value }), (e) => reply({ ok: false, error: e.message }));
+  return true;
+});

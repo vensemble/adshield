@@ -1,0 +1,115 @@
+// Collects the classes, ids, link domains and attributes used on the page;
+// the service worker hides the elements that belong to ads.
+(async () => {
+  // Tiny invisible frames (counters, cookie sync) are left alone until they grow.
+  const tiny = () => window !== window.top && (innerWidth < 10 || innerHeight < 10);
+  while (tiny()) {
+    await new Promise((done) => {
+      addEventListener('resize', done, { once: true });
+      if (document.readyState !== 'complete') addEventListener('load', done, { once: true });
+    });
+  }
+
+  const MAX_TOKENS = 20000;
+  const COMMON_ATTRS = new Set(['id', 'class', 'href', 'src', 'style', 'title', 'alt', 'width', 'height', 'type', 'name', 'target', 'rel']);
+  const send = (tokens) => chrome.runtime.sendMessage({ type: 'hide', tokens }).catch(() => false);
+
+  let observer;
+  // Do not wait for the answer: scan right away and stop if blocking is off here.
+  let stopped = false;
+  send().then((active) => {
+    if (active) return;
+    stopped = true;
+    observer?.disconnect();
+  });
+
+  const seen = new Set();
+  const seenClassLists = new Set(); // identical class="..." values are parsed once
+  let fresh = [];
+  let roots = [];
+
+  function note(token) {
+    if (seen.has(token)) return;
+    seen.add(token);
+    fresh.push(token);
+  }
+  function collect(el) {
+    const id = el.getAttribute('id');
+    if (id) note('#' + id);
+    const cls = el.getAttribute('class');
+    if (cls && !seenClassLists.has(cls)) {
+      seenClassLists.add(cls);
+      for (const c of el.classList) note('.' + c);
+    }
+    const tag = el.localName;
+    const href = tag === 'a' ? el.getAttribute('href') : null;
+    if (tag === 'a') {
+      if (href && href.includes('//') && el.hostname !== location.hostname) note('@' + el.hostname);
+    } else if (tag.includes('-')) note('<' + tag);
+    if (el.attributes.length > (id ? 1 : 0) + (cls ? 1 : 0) + (href ? 1 : 0)) {
+      for (const name of el.getAttributeNames()) if (!COMMON_ATTRS.has(name)) note('[' + name);
+    }
+  }
+
+  // The page is scanned while the browser is idle, in short slices, to avoid jank.
+  const SLICE_MS = 8;
+  let work = []; // element lists that are still to be scanned
+  let pos = 0;
+  let scheduled = false;
+
+  function schedule() {
+    if (scheduled) return;
+    scheduled = true;
+    requestIdleCallback(run, { timeout: 250 });
+  }
+  function run() {
+    scheduled = false;
+    if (stopped) return;
+    if (roots.length) {
+      // Many small insertions are cheaper to handle in one pass.
+      if (roots.length > 200) { work = [document.getElementsByTagName('*')]; pos = 0; }
+      else for (const n of roots) {
+        collect(n);
+        if (n.firstElementChild) work.push(n.getElementsByTagName('*'));
+      }
+      roots = [];
+    }
+    const end = performance.now() + SLICE_MS;
+    while (work.length) {
+      const list = work[0];
+      for (let el; (el = list[pos]); ) {
+        collect(el);
+        if (++pos % 128 === 0 && performance.now() > end) { flush(); schedule(); return; }
+      }
+      work.shift();
+      pos = 0;
+    }
+    flush();
+    if (seen.size > MAX_TOKENS) observer?.disconnect();
+  }
+  function flush() {
+    if (fresh.length) send(fresh);
+    fresh = [];
+  }
+  function scanAll() {
+    work = [document.getElementsByTagName('*')];
+    pos = 0;
+    schedule();
+  }
+
+  function watch() {
+    scanAll();
+    if (stopped) return;
+    observer = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) if (n.nodeType === Node.ELEMENT_NODE) roots.push(n);
+      if (roots.length) schedule();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  }
+
+  if (document.readyState === 'loading') {
+    // The page is slow to load: do the first pass without waiting for the end.
+    const early = setTimeout(scanAll, 200);
+    document.addEventListener('DOMContentLoaded', () => { clearTimeout(early); watch(); }, { once: true });
+  } else watch();
+})();

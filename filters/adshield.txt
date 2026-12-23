@@ -1,0 +1,83 @@
+! Title: AdShield filters
+! Homepage: https://github.com/vensemble/adshield
+! License: GPL-3.0
+!
+! A small addition to the public lists. It is part of the extension and needs no download.
+
+! ---------- Floating, sticky and overlay ads ----------
+##.floating-ad
+##.floating-ads
+##.floating-ad-container
+##.floating-banner-ad
+##.sticky-ad
+##.sticky-ads
+##.sticky-ad-container
+##.sticky-bottom-ad
+##.sticky-footer-ad
+##.sticky-video-ad
+##.bottom-sticky-ad
+##.anchor-ad
+##.overlay-ad
+##.overlay-ads
+##.ad-overlay-container
+##.video-overlay-ad
+##.video-overlay-ads
+##.video-ad-overlay
+##.player-overlay-ad
+##.player-ad-overlay
+##.preroll-overlay-ad
+##.pause-ad-overlay
+
+! ---------- Ads inserted while the page is used, playable ads ----------
+##.dynamic-ad
+##.dynamic-ads
+##.dynamic-ad-container
+##.interactive-ad
+##.interactive-ads
+##.playable-ad
+##.playable-ads
+##.mini-game-ad
+##.in-feed-ad
+##.interstitial-ad
+##.interstitial-ads
+
+! ---------- Fake buttons and pop-up bait ----------
+##.deceptive-ad
+##.fake-download-button
+##.fake-download-btn
+##.fake-play-button
+##.fake-close-button
+##.popunder-ad
+##.popup-ad-overlay
+
+! ---------- "Disable your ad blocker" messages ----------
+##div[class^="anti-adblock"]
+##div[class^="antiadblock"]
+##div[id^="anti-adblock"]
+##div[id^="antiadblock"]
+##.adblock-detected-overlay
+##.adblock-wall
+##.adblock-modal-overlay
+##.adblocker-overlay
+
+! ---------- Leftover boxes of an ad network ----------
+##[id^="yandex_rtb_"]
+
+! ---------- animevost.org and its mirrors: background ads, banners and their empty boxes ----------
+||animevost.org/brending/$image
+||animevost.org/html5banner/
+||vost.pw/brending/$image
+||vost.pw/html5banner/
+||loliland.ru^$third-party
+animevost.org,vost.pw##div[class^="headbgnew"] > a[target="_blank"]
+animevost.org,vost.pw##iframe[src*="/html5banner/"]
+animevost.org,vost.pw##a[href*="loliland"]
+animevost.org,vost.pw##div:has(> .interDub-2 a[href*="loliland"])
+animevost.org,vost.pw##div:has(> .interDub-2 [id^="yandex_rtb_"])
+animevost.org,vost.pw##div:has(> .interDub > .interDubBg > [id^="yandex_rtb_"])
+animevost.org,vost.pw##.batre:has([id^="yandex_rtb_"])
+animevost.org,vost.pw##div[class^="headbgnew"]:style(height: 53px !important; background: none !important; margin-top: 10px !important;)
+animevost.org,vost.pw##div[class^="headbgnew"] div.menu:style(top: 0 !important;)
+
+! ---------- Test page: a drawing of a redirect warning, not a real redirect ----------
+tryblock.org##.redirect-test

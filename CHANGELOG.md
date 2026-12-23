@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.1
+
+- Fixed the shield in the menu: it looked switched off while protection was on
+
 ## 2.6.0
 
 ### Design

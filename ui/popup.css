@@ -74,8 +74,7 @@ footer i { width: 3px; height: 3px; margin: 0 6px; border-radius: 50%; backgroun
 
 .off::before, .paused::before { opacity: 0; }
 :is(.off, .paused) #power { box-shadow: none; }
-:is(.off, .paused) @media (prefers-color-scheme: dark) { #power { background: linear-gradient(160deg, #1fa897, #0d6b63); } }
-#power::before { opacity: 1; }
+:is(.off, .paused) #power::before { opacity: 1; }
 :is(.off, .paused) .check { stroke-dashoffset: 1; opacity: 0; animation: none; }
 :is(.off, .paused) .dash { stroke-dashoffset: 0; opacity: 1; }
 .off .site, .off .tile { opacity: .5; }

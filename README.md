@@ -4,7 +4,7 @@
 
 <br><br>
 
-[![Release](https://img.shields.io/github/v/release/vensemble/adshield?style=for-the-badge&color=0f766e)](https://github.com/vensemble/adshield/releases/latest)
+[![Release](https://img.shields.io/github/v/release/vensemble/adshield?style=for-the-badge&label=release&color=0f766e)](https://github.com/vensemble/adshield/releases/latest)
 [![Blocking test](https://img.shields.io/github/actions/workflow/status/vensemble/adshield/adblock-test.yml?branch=main&style=for-the-badge&label=blocking%20test)](https://github.com/vensemble/adshield/actions/workflows/adblock-test.yml)
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-0f766e?style=for-the-badge)
 ![Chromium 120+](https://img.shields.io/badge/Chromium-120%2B-0f766e?style=for-the-badge&logo=googlechrome&logoColor=white)
@@ -71,7 +71,7 @@ Light and dark themes follow your system. The interface speaks 9 languages: Engl
 
 ## 🚀 Install
 
-1. 📥 Download `adshield-2.5.0.zip` from the [latest release](https://github.com/vensemble/adshield/releases/latest) and unpack it into a permanent folder.
+1. 📥 Download the `adshield` zip from the [latest release](https://github.com/vensemble/adshield/releases/latest) and unpack it into a permanent folder.
 2. 🧭 Open `chrome://extensions` in your browser.
 3. 🛠️ Turn on **Developer mode** in the top right corner.
 4. 📂 Click **Load unpacked** and choose the unpacked folder.
@@ -98,10 +98,10 @@ Change them at `chrome://extensions/shortcuts`.
 |---|---|
 | 🎯 [mobileproxy.space ad block test](https://mobileproxy.space/adblock-test.html) | **100%** |
 | 🐢 [adblock.turtlecute.org](https://adblock.turtlecute.org/) | **98%** (128 of 130) |
-| ⚡ Time to hide an ad | **about 25 ms**, or about 50 ms after the browser has been idle |
+| ⚡ Time to hide an ad | **about 12 ms**, and about 9 ms on the next pages of the same site |
 | ⏱️ Added page load time | **about 20 ms** on a test page with 6,000 elements and 8 frames |
 
-<sub>Measured in December 2026 with Chromium 159 on Windows 11. The two items missed on turtlecute.org are `ads.js` and `pagead.js`, files of the test site itself. Blocking every file with such names triggers "disable your ad blocker" walls on ordinary sites, so AdShield leaves them alone.</sub>
+<sub>Measured in December 2026 with Chromium 159 on Windows 11, median values. Hiding time is counted from the moment the page starts running, with a server that answers in 100 ms. The two items missed on turtlecute.org are `ads.js` and `pagead.js`, files of the test site itself. Blocking every file with such names triggers "disable your ad blocker" walls on ordinary sites, so AdShield leaves them alone.</sub>
 
 ### 🤖 Check it yourself
 
@@ -123,7 +123,7 @@ flowchart LR
 
 - **The browser does the blocking.** Rules are handed to Chromium through `declarativeNetRequest`, so no extension code runs for each request.
 - **Only what the page needs.** AdShield looks at the classes, ids and links on a page and inserts just the matching hiding rules out of tens of thousands.
-- **Fast wake-up.** Data is stored in small pieces, so after a pause the extension reads a few kilobytes for the current site first.
+- **A head start.** Rules for a site are loaded while its server is still answering, and what was hidden there before is hidden at once on the next page.
 
 <details>
 <summary>📁 <b>Project structure</b></summary>

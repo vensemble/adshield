@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.1
+
+- Blocks banners that a site keeps on its own server, recognized by file names such as `ads_banner`
+- The empty place of such banners is hidden, including old Flash banners
+- Fresh built-in copy of the filter lists
+
 ## 3.0.0
 
 ### Protection from aggressive sites

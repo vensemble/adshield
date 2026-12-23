@@ -35,13 +35,22 @@
 | 🛑 **Scam sites** | Blocks known scam and malware domains |
 | 🎯 **Element picker** | Hide anything on a page with two clicks |
 | 🔗 **Clean links** | Removes `utm_source`, `fbclid`, `gclid` and about 40 more tracking tags from addresses, and sends the [Global Privacy Control](https://globalprivacycontrol.org/) signal |
-| 🪟 **Pop-up tabs** | Closes new tabs that lead to known ad domains |
+| 🧩 **Anti-adblock walls** | Includes fixes for more than 5,000 sites that detect ad blockers or insert ads with scripts, and removes unknown "turn off your ad blocker" windows |
+| 🪟 **Pop-up chains** | One click opens one tab: extra tabs, pop-unders and tab swaps are undone |
+| 🔀 **Redirect chains** | Closes tabs that jump from site to site on their own, and returns you from forced redirects to ad domains |
+| 👻 **Invisible traps** | Removes transparent links that cover a page and catch the first click |
 | 💪 **Strict mode** | Also blocks social widgets, marketing tools and crypto miners |
 | 🌍 **Regional lists** | One-click lists for German, French, Spanish, Italian, Portuguese, Polish, Dutch, Chinese, Japanese and Turkish sites |
 | 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL |
 | 📊 **Statistics** | See what was blocked today and over the last 14 days |
 | 💾 **Backup** | Export and import all settings as one file |
 | 🔄 **Weekly updates** | Lists refresh on their own, and one offline server never holds back the others |
+
+### 🛡️ Protection from aggressive sites
+
+<img src="docs/guard.png" alt="How AdShield handles pop-up chains, redirect chains, invisible links and anti-adblock walls" width="100%">
+
+AdShield knows which link you really clicked. Everything a page opens beside it is treated as an ad, while sign-in windows, payments, <kbd>Ctrl</kbd>+click and middle click keep working.
 
 ### 🎯 Block anything with the element picker
 
@@ -115,10 +124,14 @@ Change them at `chrome://extensions/shortcuts`.
 |---|---|
 | 🎯 [mobileproxy.space ad block test](https://mobileproxy.space/adblock-test.html) | **100%** |
 | 🐢 [adblock.turtlecute.org](https://adblock.turtlecute.org/) | **98%** (128 of 130) |
+| 🧪 [tryblock.org](https://tryblock.org/adblock-test) | **12 of 12** on all three levels ¹ |
+| 🪟 Pop-ups, redirects and walls | **21 of 21** own scenarios, including sign-in windows that must stay open |
 | ⚡ Time to hide an ad | **about 12 ms**, and about 9 ms on the next pages of the same site |
 | ⏱️ Added page load time | **about 20 ms** on a test page with 6,000 elements and 8 frames |
 
 <sub>Measured in December 2026 with Chromium 159 on Windows 11, median values. Hiding time is counted from the moment the page starts running, with a server that answers in 100 ms. The two items missed on turtlecute.org are `ads.js` and `pagead.js`, files of the test site itself. Blocking every file with such names triggers "disable your ad blocker" walls on ordinary sites, so AdShield leaves them alone.</sub>
+
+<sub>¹ tryblock.org shows drawings of ads and checks whether they are hidden. It does not open real pop-ups or redirects: its pop-up item reports success after any click, and its redirect drawing is hidden by a filter written for that page. The real protection is checked by our own scenarios with real tabs.</sub>
 
 ### 🤖 Check it yourself
 
@@ -140,6 +153,7 @@ flowchart LR
 
 - **The browser does the blocking.** Rules are handed to Chromium through `declarativeNetRequest`, so no extension code runs for each request.
 - **Quiet stand-ins.** Some ad scripts are answered with an empty file instead of an error, so fewer sites notice the blocker.
+- **Fixes for single sites.** Scripts that detect ad blockers are stopped inside the page, only on sites that need it. All code ships with the extension: lists bring data, never code.
 - **Only what the page needs.** AdShield looks at the classes, ids and links on a page and inserts just the matching hiding rules out of tens of thousands.
 - **A head start.** Rules for a site are loaded while its server is still answering, and what was hidden there before is hidden at once on the next page.
 
@@ -153,6 +167,10 @@ flowchart LR
 | `background.js` | Settings, rules, list updates, statistics |
 | `lists.js` | Downloads filter lists and converts them to Manifest V3 rules |
 | `content.js` | Finds what is on the page and asks for matching hiding rules |
+| `guard.js` | Protection from pop-up chains, tab swaps and redirect chains |
+| `procedural.js` | Filters that need more than CSS, such as `:has-text()` |
+| `scriptlets/` | Fixes for single sites, made from uBlock Origin filters |
+| `filters/adshield.txt` | Our own small filter list |
 | `youtube.js` | Removes ads from the YouTube player |
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty stand-ins for ad scripts |
@@ -183,6 +201,12 @@ Turn off <b>Strict mode</b>: it blocks social widgets.
 <summary>💬 <b>A chat or subscription form is missing</b></summary>
 <br>
 Turn off <b>Annoyances</b> in the menu and reload the page.
+</details>
+
+<details>
+<summary>🪟 <b>A site cannot open several tabs at once</b></summary>
+<br>
+AdShield allows one new tab per click. If you trust the site, turn AdShield off for it in the menu.
 </details>
 
 <details>

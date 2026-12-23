@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.0.0
+
+### Protection from aggressive sites
+- Pop-up chains: one click opens one tab. Extra tabs and pop-unders are closed, sign-in and payment windows stay
+- Tab swaps: when a page opens itself in a new tab and turns the old one into an ad, the old page comes back
+- Redirect chains: a tab opened by a script that jumps through three sites without a click is closed, and a forced redirect to a known ad domain is undone
+- Invisible links that cover the whole page are removed before they catch a click
+
+### Anti-adblock
+- Fixes for more than 5,000 sites that detect ad blockers or insert ads with scripts, based on uBlock Origin filters
+- Unknown "turn off your ad blocker" windows are removed and scrolling is restored
+
+### Blocking
+- Own filter list for floating, sticky, overlay, playable and dynamically inserted ads, fake download buttons and background ads
+- Filters with `:has-text()`, `:upward()`, `:matches-path()`, `:min-text-length()`, `:remove-attr()`, `:remove-class()` and `:style()`, also in your own filters
+
+### Speed
+- Page load time and hiding time are the same as in 2.6
+- Unchanged settings are no longer applied again: this took about half a second
+
 ## 2.6.1
 
 - Fixed the shield in the menu: it looked switched off while protection was on

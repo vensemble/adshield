@@ -31,6 +31,8 @@
 | 🚫 **Ads** | Blocks banners, ad scripts and video ads, including pre-roll ads on YouTube |
 | 🕵️ **Trackers** | Stops analytics, tracking pixels and telemetry |
 | 🍪 **Cookie banners** | Hides "Accept all cookies" windows |
+| 💬 **Annoyances** | Hides newsletter pop-ups, chat bubbles, app banners and social buttons |
+| 🛑 **Scam sites** | Blocks known scam and malware domains |
 | 🎯 **Element picker** | Hide anything on a page with two clicks |
 | 🔗 **Clean links** | Removes `utm_source`, `fbclid`, `gclid` and about 40 more tracking tags from addresses, and sends the [Global Privacy Control](https://globalprivacycontrol.org/) signal |
 | 🪟 **Pop-up tabs** | Closes new tabs that lead to known ad domains |
@@ -47,7 +49,28 @@
 
 Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **Block element**. Click what bothers you, adjust the selection with *Wider* and *Narrower*, and press **Hide it**. It stays hidden on every visit.
 
-### 📊 A dashboard for everything else
+### 🎛️ A menu that feels alive
+
+<table>
+<tr>
+<td width="38%"><img src="docs/menu-demo.png" alt="Animation: turning protection off and on in the menu" width="100%"></td>
+<td width="62%">
+
+**One tap for everything.** The shield turns protection on and off, and six tiles switch ads, trackers, cookie banners, annoyances, clean links and strict mode.
+
+**Instant answers.** Every tap shows its result at once while rules are applied in the background.
+
+**Light on resources.** Animations live only in the menu, the dashboard and the element picker, never on the pages you visit. They switch off when your system asks for reduced motion.
+
+**Nine languages.** Tap the flag to choose English, Deutsch, Español, Français, Italiano, Polski, Português, Türkçe or Українська.
+
+</td>
+</tr>
+</table>
+
+<img src="docs/menu.png" alt="AdShield menu in light and dark themes and the language list" width="100%">
+
+### 📊 A calm dashboard
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
@@ -56,16 +79,10 @@ Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **
 
 <table>
 <tr>
-<td width="50%"><img src="docs/filter-lists.png" alt="Filter lists page"><br><div align="center"><b>Filter lists</b></div></td>
-<td width="50%"><img src="docs/my-filters.png" alt="My filters page"><br><div align="center"><b>My filters</b></div></td>
+<td width="50%"><img src="docs/protection.png" alt="Protection page"><br><div align="center"><b>Protection</b></div></td>
+<td width="50%"><img src="docs/my-filters.png" alt="Filter lists page with personal filters"><br><div align="center"><b>Lists and your own filters</b></div></td>
 </tr>
 </table>
-
-### 🎛️ A menu that stays out of the way
-
-<img src="docs/menu.png" alt="AdShield menu in light and dark themes and the language list" width="100%">
-
-Light and dark themes follow your system. The interface speaks 9 languages: English, Deutsch, Español, Français, Italiano, Polski, Português, Türkçe and Українська.
 
 <sub>Numbers in the screenshots are sample data.</sub>
 
@@ -122,6 +139,7 @@ flowchart LR
 ```
 
 - **The browser does the blocking.** Rules are handed to Chromium through `declarativeNetRequest`, so no extension code runs for each request.
+- **Quiet stand-ins.** Some ad scripts are answered with an empty file instead of an error, so fewer sites notice the blocker.
 - **Only what the page needs.** AdShield looks at the classes, ids and links on a page and inserts just the matching hiding rules out of tens of thousands.
 - **A head start.** Rules for a site are loaded while its server is still answering, and what was hidden there before is hidden at once on the next page.
 
@@ -137,6 +155,7 @@ flowchart LR
 | `content.js` | Finds what is on the page and asks for matching hiding rules |
 | `youtube.js` | Removes ads from the YouTube player |
 | `ui/` | Menu, dashboard, element picker and translations |
+| `noop/` | Empty stand-ins for ad scripts |
 | `rules/`, `data/` | Built-in copy of the lists, used until fresh ones are downloaded |
 | `tests/` | Automated blocking test |
 
@@ -158,6 +177,12 @@ Open the menu and turn off the switch next to the site address, then reload the 
 <summary>👤 <b>Facebook login or embedded posts do not work</b></summary>
 <br>
 Turn off <b>Strict mode</b>: it blocks social widgets.
+</details>
+
+<details>
+<summary>💬 <b>A chat or subscription form is missing</b></summary>
+<br>
+Turn off <b>Annoyances</b> in the menu and reload the page.
 </details>
 
 <details>
@@ -183,8 +208,9 @@ AdShield stands on the work of filter list authors. The lists are converted to t
 | List | License |
 |---|---|
 | [EasyList, EasyPrivacy](https://easylist.to) | [GPL-3.0 / CC BY-SA 3.0](https://easylist.to/pages/licence.html) |
-| [Fanboy Cookie List](https://easylist.to) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
-| [HaGeZi Multi Pro++ mini](https://github.com/hagezi/dns-blocklists) | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) |
+| [uBlock Origin filters](https://github.com/uBlockOrigin/uAssets) | [GPL-3.0](https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE) |
+| [Fanboy Cookie List, Fanboy Annoyances](https://easylist.to) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| [HaGeZi Multi Pro++ mini, Pop-Up Ads](https://github.com/hagezi/dns-blocklists) | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) |
 
 ## 📄 License
 

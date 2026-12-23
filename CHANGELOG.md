@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.6.0
+
+### Design
+- New menu with an animated shield, one-tap tiles and instant answers
+- New dashboard: four simple pages instead of six, with less text and more space
+- The language is chosen in the menu, and an open dashboard follows it
+- Animations respect the reduced motion setting and never run on web pages
+
+### Blocking
+- New **Annoyances** switch: newsletter pop-ups, chat bubbles, app banners and social buttons
+- uBlock Origin filters for ads, privacy and known scam sites
+- HaGeZi list of pop-up ad domains, also used to close pop-up tabs
+- More filter syntax: `important`, `redirect`, `denyallow`, `to`, `method`, `badfilter`, `!#if` and short option names
+- Empty stand-ins for ad scripts, so fewer sites notice the blocker
+
+### Speed and fixes
+- The index of hiding rules is read about twice as fast, although it holds almost twice as many rules
+- Fixed `Extension context invalidated` errors on pages that were open during an update
+- Pages that are already open are cleaned right after an installation or update, without a reload
+
 ## 2.5.1
 
 - After a pause, ads are hidden almost twice as fast: rules for a site are loaded as soon as the navigation starts

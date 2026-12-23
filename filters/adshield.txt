@@ -60,6 +60,37 @@
 ##.adblock-modal-overlay
 ##.adblocker-overlay
 
+! ---------- Banners stored on the site itself: recognized by the name of the file, scripts are not touched ----------
+_ads_banner.$image,media,object,subdocument,xmlhttprequest
+-ads-banner.$image,media,object,subdocument,xmlhttprequest
+/ads_banner.$image,media,object,subdocument,xmlhttprequest
+/ads-banner.$image,media,object,subdocument,xmlhttprequest
+_ad_banner.$image,media,object,subdocument,xmlhttprequest
+-ad-banner.$image,media,object,subdocument,xmlhttprequest
+/ad_banner.$image,media,object,subdocument,xmlhttprequest
+/ad-banner.$image,media,object,subdocument,xmlhttprequest
+_advertising_banner.$image,media,object,subdocument,xmlhttprequest
+/advertising_banner.$image,media,object,subdocument,xmlhttprequest
+/advertising-banner.$image,media,object,subdocument,xmlhttprequest
+/banner_ads/$image,media,object,subdocument,xmlhttprequest
+/banner-ads/$image,media,object,subdocument,xmlhttprequest
+##img[src*="_ads_banner."]
+##embed[src*="_ads_banner."]
+##object[data*="_ads_banner."]
+##iframe[src*="_ads_banner."]
+##img[src*="-ads-banner."]
+##embed[src*="-ads-banner."]
+##object[data*="-ads-banner."]
+##iframe[src*="-ads-banner."]
+##img[src*="/ads_banner."]
+##embed[src*="/ads_banner."]
+##object[data*="/ads_banner."]
+##iframe[src*="/ads_banner."]
+##img[src*="/ads-banner."]
+##embed[src*="/ads-banner."]
+##object[data*="/ads-banner."]
+##iframe[src*="/ads-banner."]
+
 ! ---------- Leftover boxes of an ad network ----------
 ##[id^="yandex_rtb_"]
 

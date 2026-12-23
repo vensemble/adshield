@@ -1,0 +1,39 @@
+name: Blocking test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
+  schedule:
+    - cron: '17 6 * * 1' # every Monday
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adblock-test
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: adblock.turtlecute.org
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install Chromium
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Check ad blocking
+        run: python tests/adblock_test.py
+      - name: Save screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: test-results/

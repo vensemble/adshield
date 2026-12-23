@@ -1,0 +1,25 @@
+# Contributing
+
+Thank you for helping! There is no build step: load the repository folder at `chrome://extensions` with **Load unpacked** and reload the extension after each change.
+
+## Reporting a problem
+
+Use the [issue forms](https://github.com/vensemble/adshield/issues/new/choose). For a missed ad or a broken site, include the page address and tell us whether the problem goes away with AdShield turned off.
+
+If an ad is missed by EasyList itself, reporting it [to EasyList](https://github.com/easylist/easylist) helps users of every blocker.
+
+## Code
+
+- Plain JavaScript, no dependencies.
+- Page speed comes first. Code in `content.js` runs on every page, so measure before and after a change.
+- Run the blocking test before opening a pull request:
+
+```sh
+pip install playwright
+playwright install chromium
+python tests/adblock_test.py
+```
+
+## Translations
+
+All interface text is in `ui/i18n.js`. Copy the `en` block, translate the values, add a flag, and keep `$1` where it appears.

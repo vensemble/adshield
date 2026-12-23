@@ -1,0 +1,198 @@
+<div align="center">
+
+<img src="docs/banner.png" alt="AdShield: a fast, private ad blocker for Chromium browsers" width="100%">
+
+<br><br>
+
+[![Release](https://img.shields.io/github/v/release/vensemble/adshield?style=for-the-badge&color=0f766e)](https://github.com/vensemble/adshield/releases/latest)
+[![Blocking test](https://img.shields.io/github/actions/workflow/status/vensemble/adshield/adblock-test.yml?branch=main&style=for-the-badge&label=blocking%20test)](https://github.com/vensemble/adshield/actions/workflows/adblock-test.yml)
+![Manifest V3](https://img.shields.io/badge/Manifest-V3-0f766e?style=for-the-badge)
+![Chromium 120+](https://img.shields.io/badge/Chromium-120%2B-0f766e?style=for-the-badge&logo=googlechrome&logoColor=white)
+[![License](https://img.shields.io/badge/license-GPL--3.0-2dbfae?style=for-the-badge)](LICENSE)
+
+### Pages without ads, trackers and cookie pop-ups. No account, no telemetry.
+
+**[🚀 Install](#-install)** · **[✨ Features](#-features)** · **[📊 Benchmarks](#-benchmarks)** · **[⚙️ How it works](#️-how-it-works)** · **[❓ FAQ](#-faq)**
+
+</div>
+
+---
+
+## 👀 See the difference
+
+<img src="docs/before-after.png" alt="The same page without and with AdShield" width="100%">
+
+<sub>A demo page made for this comparison. Ads and the cookie banner are hidden by the regular filter lists.</sub>
+
+## ✨ Features
+
+| | |
+|---|---|
+| 🚫 **Ads** | Blocks banners, ad scripts and video ads, including pre-roll ads on YouTube |
+| 🕵️ **Trackers** | Stops analytics, tracking pixels and telemetry |
+| 🍪 **Cookie banners** | Hides "Accept all cookies" windows |
+| 🎯 **Element picker** | Hide anything on a page with two clicks |
+| 🔗 **Clean links** | Removes `utm_source`, `fbclid`, `gclid` and about 40 more tracking tags from addresses, and sends the [Global Privacy Control](https://globalprivacycontrol.org/) signal |
+| 🪟 **Pop-up tabs** | Closes new tabs that lead to known ad domains |
+| 💪 **Strict mode** | Also blocks social widgets, marketing tools and crypto miners |
+| 🌍 **Regional lists** | One-click lists for German, French, Spanish, Italian, Portuguese, Polish, Dutch, Chinese, Japanese and Turkish sites |
+| 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL |
+| 📊 **Statistics** | See what was blocked today and over the last 14 days |
+| 💾 **Backup** | Export and import all settings as one file |
+| 🔄 **Weekly updates** | Lists refresh on their own, and one offline server never holds back the others |
+
+### 🎯 Block anything with the element picker
+
+<img src="docs/picker-demo.png" alt="Animation: picking a newsletter box and hiding it" width="100%">
+
+Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **Block element**. Click what bothers you, adjust the selection with *Wider* and *Narrower*, and press **Hide it**. It stays hidden on every visit.
+
+### 📊 A dashboard for everything else
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.png">
+  <img src="docs/dashboard-light.png" alt="AdShield dashboard with statistics" width="100%">
+</picture>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/filter-lists.png" alt="Filter lists page"><br><div align="center"><b>Filter lists</b></div></td>
+<td width="50%"><img src="docs/my-filters.png" alt="My filters page"><br><div align="center"><b>My filters</b></div></td>
+</tr>
+</table>
+
+### 🎛️ A menu that stays out of the way
+
+<img src="docs/menu.png" alt="AdShield menu in light and dark themes and the language list" width="100%">
+
+Light and dark themes follow your system. The interface speaks 9 languages: English, Deutsch, Español, Français, Italiano, Polski, Português, Türkçe and Українська.
+
+<sub>Numbers in the screenshots are sample data.</sub>
+
+## 🚀 Install
+
+1. 📥 Download `adshield-2.5.0.zip` from the [latest release](https://github.com/vensemble/adshield/releases/latest) and unpack it into a permanent folder.
+2. 🧭 Open `chrome://extensions` in your browser.
+3. 🛠️ Turn on **Developer mode** in the top right corner.
+4. 📂 Click **Load unpacked** and choose the unpacked folder.
+5. 🎉 Done! Pin AdShield to the toolbar.
+
+> [!IMPORTANT]
+> Keep the folder where it is: the browser loads the extension from it.
+
+Tested in Chromium 159. It should work in other Chromium browsers, version 120 or newer.
+
+### ⌨️ Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Open the menu |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> | Turn AdShield on or off for the current site |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> | Start the element picker |
+
+Change them at `chrome://extensions/shortcuts`.
+
+## 📊 Benchmarks
+
+| Check | Result |
+|---|---|
+| 🎯 [mobileproxy.space ad block test](https://mobileproxy.space/adblock-test.html) | **100%** |
+| 🐢 [adblock.turtlecute.org](https://adblock.turtlecute.org/) | **98%** (128 of 130) |
+| ⚡ Time to hide an ad | **about 25 ms**, or about 50 ms after the browser has been idle |
+| ⏱️ Added page load time | **about 20 ms** on a test page with 6,000 elements and 8 frames |
+
+<sub>Measured in December 2026 with Chromium 159 on Windows 11. The two items missed on turtlecute.org are `ads.js` and `pagead.js`, files of the test site itself. Blocking every file with such names triggers "disable your ad blocker" walls on ordinary sites, so AdShield leaves them alone.</sub>
+
+### 🤖 Check it yourself
+
+A GitHub robot opens [adblock.turtlecute.org](https://adblock.turtlecute.org/) in a real Chromium **without** and **with** AdShield, every week and after every code change. Open the [Actions tab](https://github.com/vensemble/adshield/actions/workflows/adblock-test.yml) to see the latest report. To run it yourself, fork the repository and choose **Actions → Blocking test → Run workflow**.
+
+## ⚙️ How it works
+
+```mermaid
+flowchart LR
+    A[📋 Filter lists] -->|weekly| C[🔄 Converter]
+    B[📝 Your filters] --> C
+    C --> D[🚫 Network rules]
+    C --> E[🎨 Hiding rules]
+    D --> F[The browser cancels<br>ad requests]
+    E --> G[Empty ad boxes<br>disappear]
+    F --> H[✅ Clean page]
+    G --> H
+```
+
+- **The browser does the blocking.** Rules are handed to Chromium through `declarativeNetRequest`, so no extension code runs for each request.
+- **Only what the page needs.** AdShield looks at the classes, ids and links on a page and inserts just the matching hiding rules out of tens of thousands.
+- **Fast wake-up.** Data is stored in small pieces, so after a pause the extension reads a few kilobytes for the current site first.
+
+<details>
+<summary>📁 <b>Project structure</b></summary>
+<br>
+
+| Path | Purpose |
+|---|---|
+| `manifest.json` | Extension manifest |
+| `background.js` | Settings, rules, list updates, statistics |
+| `lists.js` | Downloads filter lists and converts them to Manifest V3 rules |
+| `content.js` | Finds what is on the page and asks for matching hiding rules |
+| `youtube.js` | Removes ads from the YouTube player |
+| `ui/` | Menu, dashboard, element picker and translations |
+| `rules/`, `data/` | Built-in copy of the lists, used until fresh ones are downloaded |
+| `tests/` | Automated blocking test |
+
+</details>
+
+## 🔒 Privacy
+
+AdShield has no servers, no analytics and no account. It connects to the internet only to download filter lists. Settings and statistics never leave your device. Details are in [PRIVACY.md](PRIVACY.md).
+
+## ❓ FAQ
+
+<details>
+<summary>🔧 <b>A site looks broken. What should I do?</b></summary>
+<br>
+Open the menu and turn off the switch next to the site address, then reload the page. If that helps, please <a href="https://github.com/vensemble/adshield/issues/new/choose">report the site</a>.
+</details>
+
+<details>
+<summary>👤 <b>Facebook login or embedded posts do not work</b></summary>
+<br>
+Turn off <b>Strict mode</b>: it blocks social widgets.
+</details>
+
+<details>
+<summary>📺 <b>Does it block absolutely every ad?</b></summary>
+<br>
+No blocker can. Ads that are part of the video itself, such as Twitch ads or sponsored segments, may remain, and so may some sponsored posts on social networks. YouTube also changes its player regularly.
+</details>
+
+<details>
+<summary>🔑 <b>Why does it need access to all sites?</b></summary>
+<br>
+To hide ads on any page you open. The code is open, and AdShield does not send page contents anywhere.
+</details>
+
+## 🤝 Contributing
+
+Bug reports, translations and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## 🙏 Credits
+
+AdShield stands on the work of filter list authors. The lists are converted to the `declarativeNetRequest` format:
+
+| List | License |
+|---|---|
+| [EasyList, EasyPrivacy](https://easylist.to) | [GPL-3.0 / CC BY-SA 3.0](https://easylist.to/pages/licence.html) |
+| [Fanboy Cookie List](https://easylist.to) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| [HaGeZi Multi Pro++ mini](https://github.com/hagezi/dns-blocklists) | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) |
+
+## 📄 License
+
+[GPL-3.0](LICENSE)
+
+<div align="center">
+<br>
+
+⭐ **If AdShield makes your web calmer, give it a star!** ⭐
+
+</div>

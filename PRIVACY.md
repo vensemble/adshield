@@ -1,0 +1,20 @@
+# Privacy
+
+AdShield does not collect, send or sell any data.
+
+- **No servers.** The project has no backend, analytics or accounts.
+- **Network requests.** The extension only downloads filter lists: from `easylist.to`, `secure.fanboy.co.nz` and `raw.githubusercontent.com`, and from the addresses of regional or custom lists you turn on. The hosts of these lists see your IP address, as with any download.
+- **Stored on your device.** Settings, your filters, excluded sites and daily counts of blocked requests. Addresses of pages you visit are not recorded.
+- **Clean links.** Adds the `Sec-GPC: 1` header to requests, which asks sites not to sell or share your data. You can turn it off in the menu.
+
+## Permissions
+
+| Permission | Why it is needed |
+|---|---|
+| Access to all sites | Hide ads on any page and block requests |
+| `declarativeNetRequest`, `declarativeNetRequestFeedback` | Block requests and show how many were blocked |
+| `scripting` | Insert hiding rules and start the element picker |
+| `storage`, `unlimitedStorage` | Keep settings and filter lists |
+| `alarms` | Update lists weekly |
+| `webNavigation` | Close ad pop-up tabs and count blocked requests |
+| `contextMenus` | "Block element" in the right-click menu |

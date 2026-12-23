@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.1
+
+- After a pause, ads are hidden almost twice as fast: rules for a site are loaded as soon as the navigation starts
+- The next pages of a site hide known ads at once, before the page is scanned
+- The same data is no longer read twice when a page has many frames
+
 ## 2.5.0
 
 ### Blocking

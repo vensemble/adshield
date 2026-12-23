@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AdShield — Ad Blocker",
   "short_name": "AdShield",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Fast, private ad blocker: ads, trackers, cookie banners, pop-ups and link tracking. Built for Manifest V3.",
   "homepage_url": "https://github.com/vensemble/adshield",
   "minimum_chrome_version": "120",

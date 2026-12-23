@@ -5,6 +5,7 @@ AdShield does not collect, send or sell any data.
 - **No servers.** The project has no backend, analytics or accounts.
 - **Network requests.** The extension only downloads filter lists: from `easylist.to`, `secure.fanboy.co.nz` and `raw.githubusercontent.com`, and from the addresses of regional or custom lists you turn on. The hosts of these lists see your IP address, as with any download.
 - **Stored on your device.** Settings, your filters, excluded sites and daily counts of blocked requests. Addresses of pages you visit are not recorded.
+- **Kept in memory only.** Hiding rules that were useful on recently opened sites, together with the site names, to hide ads faster on the next page. They are erased when the browser closes and are never saved for private windows.
 - **Clean links.** Adds the `Sec-GPC: 1` header to requests, which asks sites not to sell or share your data. You can turn it off in the menu.
 
 ## Permissions

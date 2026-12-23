@@ -69,6 +69,7 @@ const shards = new Map();
 function forgetData() {
   corePromise = indexPromise = popupsPromise = undefined;
   shards.clear();
+  forgetHot();
 }
 
 async function rebuildData() {
@@ -126,12 +127,54 @@ function loadPopups() {
 }
 
 async function loadSpecific(keys) {
-  const missing = [...new Set(keys.map(shardOf))].filter((n) => !shards.has(n));
+  const names = [...new Set(keys.map(shardOf))];
+  const missing = names.filter((n) => !shards.has(n));
   if (missing.length) {
-    const stored = await chrome.storage.local.get(missing);
-    for (const n of missing) shards.set(n, stored[n] ?? {});
+    // Promises are kept, so a page never repeats a read that is already under way.
+    const read = chrome.storage.local.get(missing);
+    for (const n of missing) {
+      const own = read.then((s) => s[n] ?? {});
+      own.catch(() => { if (shards.get(n) === own) shards.delete(n); });
+      shards.set(n, own);
+    }
   }
-  return keys.map((k) => shards.get(shardOf(k))?.[k]).filter(Boolean);
+  const data = Object.fromEntries(await Promise.all(names.map(async (n) => [n, await shards.get(n)])));
+  return keys.map((k) => data[shardOf(k)][k]).filter(Boolean);
+}
+
+// Selectors that were useful on recently opened sites. On the next page of the same site they are
+// inserted at once, before the page is scanned. Kept only in memory, until the browser is closed.
+const HOT_SITES = 150;
+const HOT_SELECTORS = 300;
+let hotPromise;
+function loadHot() {
+  hotPromise ??= chrome.storage.session.get({ hot: {} }).then((s) => new Map(Object.entries(s.hot)), () => new Map());
+  return hotPromise;
+}
+function forgetHot() {
+  hotPromise = Promise.resolve(new Map());
+  chrome.storage.session.remove('hot').catch(() => {});
+}
+function remember(hot, host, selectors) {
+  const known = new Set(hot.get(host));
+  const before = known.size;
+  for (const s of selectors) if (known.size < HOT_SELECTORS) known.add(s);
+  if (known.size === before) return;
+  hot.delete(host); // move to the end: the oldest sites are dropped first
+  hot.set(host, [...known]);
+  if (hot.size > HOT_SITES) hot.delete(hot.keys().next().value);
+  later(async () => chrome.storage.session.set({ hot: Object.fromEntries(await loadHot()) }));
+}
+
+// Called when a navigation starts: by the time the server answers, everything is already in memory.
+async function prepare(url) {
+  if (!/^https?:/.test(url)) return;
+  loadHot();
+  const [{ enabled, sites }] = await Promise.all([getSettings(), loadCore()]);
+  const host = hostOf(url);
+  if (!enabled || isAllowed(host, sites)) return;
+  await loadSpecific(hostKeys(host));
+  await loadIndex();
 }
 
 // a.b.co.uk -> the domain itself, every parent and "b.*" forms
@@ -202,11 +245,24 @@ function insertHidingCss(sender, selectors) {
   }).catch(() => {}); // the tab may already be closed
 }
 
+const sentEarly = new Map(); // documentId -> remembered selectors already inserted there
+
 async function hide(sender, tokens) {
   loadCore().catch(() => {}); // read at the same time as the settings
-  const { enabled, sites, groups } = await getSettings();
+  const [hot, { enabled, sites, groups }] = await Promise.all([loadHot(), getSettings()]);
   if (!enabled || !sender.tab || isAllowed(hostOf(sender.tab.url ?? sender.url), sites)) return false;
-  const { selectors, generic } = await selectorsFor(hostOf(sender.url), groups, tokens);
+  const host = hostOf(sender.url);
+  let { selectors, generic } = await selectorsFor(host, groups, tokens);
+  if (!tokens && generic && hot.has(host)) {
+    const known = hot.get(host);
+    selectors = [...new Set([...selectors, ...known])];
+    sentEarly.set(sender.documentId, new Set(known));
+    if (sentEarly.size > 100) sentEarly.delete(sentEarly.keys().next().value);
+  } else if (tokens && selectors.length) {
+    if (!sender.tab.incognito) remember(hot, host, selectors);
+    const early = sentEarly.get(sender.documentId);
+    if (early) selectors = selectors.filter((s) => !early.has(s));
+  }
   if (selectors.length) insertHidingCss(sender, selectors); // the page does not wait for this
   if (!tokens && generic) loadIndex().catch(() => {}); // will be needed shortly
   return generic;
@@ -293,6 +349,7 @@ async function apply() {
 async function saveSettings(change) {
   await chrome.storage.local.set(change);
   settingsPromise = undefined;
+  forgetHot();
 }
 
 function setState({ enabled, groups, site, siteAllowed }) {
@@ -570,6 +627,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async (d) => {
   checkPopup(d.tabId, d.url, opener).catch(() => {});
 });
 chrome.webNavigation.onBeforeNavigate.addListener((d) => {
+  prepare(d.url).catch(() => {});
   if (!isMainPage(d)) return;
   noteBlocked(d.tabId);
   if (openedTabs.has(d.tabId)) checkPopup(d.tabId, d.url, openedTabs.get(d.tabId)).catch(() => {});

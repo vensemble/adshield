@@ -10,6 +10,7 @@ const LIST_URLS = {
     'https://easylist.to/easylist/easylist.txt',
     ...['filters', 'filters-2023', 'filters-2024', 'filters-2025', 'filters-2026', 'quick-fixes', 'unbreak'].map((n) => `${UBO}${n}.txt`),
     POPUP_LIST,
+    'filters/adshield.txt', // our own additions, shipped with the extension
   ],
   privacy: ['https://easylist.to/easylist/easyprivacy.txt', HAGEZI + 'pro.plus.mini.txt', UBO + 'privacy.txt', UBO + 'badware.txt'],
   cookies: ['https://secure.fanboy.co.nz/fanboy-cookiemonster.txt'],
@@ -52,6 +53,10 @@ const STAND_INS = {
 const PRIORITY = { block: 1, redirect: 2, allow: 3, allowAllRequests: 4, important: 5 };
 // Selectors that need a script instead of plain CSS.
 const PROCEDURAL = /:(?:-abp-|has-text\(|contains\(|upward\(|matches-|xpath\(|min-text-length\(|watch-attr\(|others\(|style\(|remove|if\(|if-not\(|nth-ancestor\(|shadow\()/;
+// Procedural filters that procedural.js can run. ":style()" becomes ordinary CSS.
+const STEP = /:(has-text|contains|upward|matches-path|min-text-length|style|remove-attr|remove-class)\(/y;
+const ACTIONS = new Set(['remove-attr', 'remove-class']);
+const UNSAFE_CSS = /url\(|image-set|[\\{}<]|\/\*/i;
 const HOST = /^(?=.{3,253}$)[a-z0-9_-]+(\.[a-z0-9_-]+)+$/;
 const HOSTS_LINE = /^(?:0\.0\.0\.0|127\.0\.0\.1)\s+([\w.-]+)(?:\s*#.*)?$/; // hosts file format
 const SEPARATOR = /#@#|#\?#|#\$#|#%#|##/;
@@ -95,6 +100,59 @@ function selectorToken(sel) {
   return '';
 }
 
+// Index of the bracket that closes the one before "from", or -1.
+function closing(text, from) {
+  for (let i = from, depth = 1; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+// 'div:has-text(Ad) > a' -> '{"steps":[["css","div"],["has-text","Ad"],["css"," > a"]],"action":"hide"}'
+// 'div:style(top: 0)' -> 'div{top: 0}'. Plain selectors are returned as they are, unsupported ones as ''.
+function compileSelector(sel) {
+  if (!PROCEDURAL.test(sel)) return sel;
+  const steps = [];
+  let action = 'hide', value = '', start = 0, depth = 0, quote = '';
+  const css = (end) => {
+    const part = sel.slice(start, end);
+    if (!part.trim()) return true;
+    if (PROCEDURAL.test(part)) return false;
+    steps.push([!steps.length || /^[\s>+~]/.test(part) ? 'css' : 'is', part.trimEnd()]);
+    return true;
+  };
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i];
+    if (c === '\\') i++;
+    else if (quote) { if (c === quote) quote = ''; }
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ':' && depth === 0) {
+      STEP.lastIndex = i;
+      const m = STEP.exec(sel);
+      if (!m) continue;
+      const end = closing(sel, STEP.lastIndex);
+      if (end < 0 || !css(i)) return '';
+      const arg = sel.slice(STEP.lastIndex, end).trim().replace(/^(["'])(.*)\1$/, '$2');
+      const name = m[1] === 'contains' ? 'has-text' : m[1];
+      if (!arg || (!steps.length && name !== 'matches-path')) return '';
+      if (name === 'style') {
+        const plain = steps.length === 1 && steps[0][0] === 'css' && end === sel.length - 1;
+        return plain && !UNSAFE_CSS.test(arg) ? `${steps[0][1]}{${arg}}` : '';
+      }
+      if (ACTIONS.has(name)) {
+        if (end !== sel.length - 1) return '';
+        action = name; value = arg;
+      } else steps.push([name, arg]);
+      i = end;
+      start = end + 1;
+    }
+  }
+  return css(sel.length) && steps.length ? JSON.stringify({ steps, action, value }) : '';
+}
+
 // Lists may contain parts for particular browsers: !#if env_chromium ... !#else ... !#endif
 const TRUE_HERE = new Set(['env_chromium', 'env_mv3', 'ext_ublock', 'ext_ubol']);
 function preprocess(text) {
@@ -128,8 +186,10 @@ async function convertLists(texts, boost = 0, skip = []) {
 
   function cosmetic(line, m) {
     if (m[0] === '#$#' || m[0] === '#%#') return;
-    const sel = line.slice(m.index + m[0].length).trim().replaceAll(':-abp-has(', ':has(').replace(/:remove\(\)$/, '');
-    if (!sel || /^(?:\+js|\^|script:)/.test(sel) || PROCEDURAL.test(sel) || /[{}]|\/\*/.test(sel)) return;
+    const text = line.slice(m.index + m[0].length).trim().replaceAll(':-abp-has(', ':has(').replaceAll(':-abp-contains(', ':has-text(').replace(/:remove\(\)$/, '');
+    if (!text || /^(?:\+js|\^|script:)/.test(text) || (/[{}]|\/\*/.test(text) && !PROCEDURAL.test(text))) return;
+    const sel = compileSelector(text);
+    if (!sel) return;
     const doms = line.slice(0, m.index).split(',').filter((d) => d && d !== '*');
     const inc = doms.filter((d) => d[0] !== '~').map(puny);
     const exc = doms.filter((d) => d[0] === '~').map((d) => puny(d.slice(1)));
@@ -139,7 +199,7 @@ async function convertLists(texts, boost = 0, skip = []) {
       return;
     }
     exc.filter(Boolean).forEach((d) => add(excepts, d, sel));
-    if (!inc.length) generic.add(sel);
+    if (!inc.length && sel[0] !== '{') generic.add(sel); // a script on every site would be too slow
     inc.filter(Boolean).forEach((d) => add(specific, d, sel));
   }
 
@@ -251,7 +311,7 @@ async function convertLists(texts, boost = 0, skip = []) {
   const index = new Map(), always = [];
   for (const sel of generic) {
     if (globalExcept.has(sel)) continue;
-    const token = selectorToken(sel);
+    const token = selectorToken(sel.replace(/\{[^{}]*\}$/, ''));
     if (token) add(index, token, sel);
     else always.push(sel);
   }
@@ -292,6 +352,7 @@ const downloadGroup = (group) => Promise.all(LIST_URLS[group].map((url, i) => do
 
 // Core lists are also protected from truncated files and provider stub pages.
 async function downloadList(url, core = true, optional = false) {
+  if (!url.includes(':')) return (await fetch(chrome.runtime.getURL(url))).text();
   const r = await fetch(url, { cache: 'no-cache', credentials: 'omit' });
   const name = new URL(url).hostname;
   if (optional && r.status === 404) return '';

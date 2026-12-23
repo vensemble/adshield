@@ -30,6 +30,52 @@
   // Do not wait for the answer: scan right away and stop if blocking is off here.
   send().then((active) => { if (!active) stop(); });
 
+  // Clicks on links are reported, so that tabs opened by scripts can be told from those the user wanted.
+  function onClick(e) {
+    if (stopped || !e.isTrusted) return;
+    const link = e.composedPath().find((n) => n.localName === 'a' && /^https?:/.test(n.href));
+    if (link) setTimeout(() => chrome.runtime?.id && chrome.runtime.sendMessage({ type: 'link', url: link.href, followed: !e.defaultPrevented }).catch(() => {}));
+  }
+  addEventListener('click', onClick, true);
+  addEventListener('auxclick', onClick, true);
+
+  // An invisible link over the whole page catches the first click: take it away before that click.
+  let pressed = -Infinity;
+  addEventListener('pointerdown', (e) => {
+    if (stopped || !e.isTrusted) return;
+    if (e.timeStamp - pressed > 5000) {
+      pressed = e.timeStamp;
+      // Wakes the service worker, so that it is ready if this click opens an ad.
+      if (chrome.runtime?.id) chrome.runtime.sendMessage({ type: 'press' }).catch(() => {});
+    }
+    const link = e.composedPath().find((n) => n.localName === 'a' && n.href);
+    if (!link || link.hostname === location.hostname) return;
+    const r = link.getBoundingClientRect();
+    if (r.width < innerWidth * 0.8 || r.height < innerHeight * 0.8) return;
+    const style = getComputedStyle(link);
+    const visible = Number(style.opacity) > 0.05 && (link.innerText.trim() || link.querySelector('img,video,svg,canvas,iframe')
+      || style.backgroundImage !== 'none' || !/^(transparent|rgba\(.*, 0(\.0\d*)?\))$/.test(style.backgroundColor));
+    if (!visible) link.remove();
+  }, true);
+
+  // Fallback for "turn off your ad blocker" windows that no filter knows yet.
+  function removeWall() {
+    if (stopped) return;
+    let box = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    for (; box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
+      if (getComputedStyle(box).position !== 'fixed') continue;
+      const text = box.textContent;
+      if (text.length > 3000 || !/ad.?block/i.test(text) || box.querySelector('input:not([type=hidden]), textarea')) return;
+      box.style.setProperty('display', 'none', 'important');
+      for (const el of [document.documentElement, document.body]) {
+        if (getComputedStyle(el).overflowY === 'hidden') el.style.setProperty('overflow', 'auto', 'important');
+      }
+      removeWall(); // there may be a dark layer below the window
+      return;
+    }
+  }
+  if (window === window.top) for (const ms of [1500, 4000, 8000]) setTimeout(() => requestIdleCallback(removeWall), ms);
+
   const seen = new Set();
   const seenClassLists = new Set(); // identical class="..." values are parsed once
   let fresh = [];

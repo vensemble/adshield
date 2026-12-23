@@ -1,5 +1,5 @@
 'use strict';
-importScripts('lists.js');
+importScripts('lists.js', 'procedural.js', 'scriptlets/sites.js', 'guard.js');
 
 const BASE = Object.keys(LIST_URLS); // built-in lists: ads, privacy, cookies, annoyances
 const GROUPS = [...BASE, 'subs', 'mine']; // plus subscribed lists and the user's own filters
@@ -188,6 +188,7 @@ function remember(hot, host, selectors) {
 // Called when a navigation starts: by the time the server answers, everything is already in memory.
 async function prepare(url) {
   if (!/^https?:/.test(url)) return;
+  startFix(hostOf(url)); // first and without waiting: the page may start any moment
   loadHot();
   const [{ enabled, sites }] = await Promise.all([getSettings(), loadCore()]);
   const host = hostOf(url);
@@ -258,8 +259,8 @@ async function selectorsFor(host, groups, tokens) {
 function insertHidingCss(sender, selectors) {
   chrome.scripting.insertCSS({
     target: { tabId: sender.tab.id, documentIds: [sender.documentId] },
-    // One rule per selector: an error in one does not break the others.
-    css: selectors.map((s) => s + '{display:none!important}').join('\n'),
+    // One rule per selector: an error in one does not break the others. A filter may bring its own style.
+    css: selectors.map((s) => (s.endsWith('}') ? s : s + '{display:none!important}')).join('\n'),
     origin: 'USER',
   }).catch(() => {}); // the tab may already be closed
 }
@@ -281,6 +282,16 @@ async function hide(sender, tokens) {
     if (!sender.tab.incognito) remember(hot, host, selectors);
     const early = sentEarly.get(sender.documentId);
     if (early) selectors = selectors.filter((s) => !early.has(s));
+  }
+  if (!tokens) {
+    const scripted = selectors.filter((s) => s[0] === '{');
+    if (scripted.length) {
+      selectors = selectors.filter((s) => s[0] !== '{');
+      chrome.scripting.executeScript({
+        target: { tabId: sender.tab.id, documentIds: [sender.documentId] },
+        func: runProcedural, args: [scripted.map((s) => JSON.parse(s))],
+      }).catch(() => {});
+    }
   }
   if (selectors.length) insertHidingCss(sender, selectors); // the page does not wait for this
   if (!tokens && generic) loadIndex().catch(() => {}); // will be needed shortly
@@ -313,12 +324,62 @@ async function replaceListRules(rules) {
   }
 }
 
+const pageScript = (id, matches, file, sites, persistAcrossSessions = true) => ({
+  id, matches, js: [file],
+  ...(sites.length && { excludeMatches: sites.map(sitePattern) }),
+  world: 'MAIN', runAt: 'document_start', allFrames: true, persistAcrossSessions,
+});
+
+// Thousands of sites need a fix, but Chromium compares every page with every registered address.
+// So a site is registered when it is first visited, while its server is still answering.
+const MAX_FIXED = 100;
+function fixFile(host) {
+  const key = hostKeys(host).find((k) => FIXED_SITES.includes(`
+${k}
+`));
+  if (!key) return '';
+  // The same choice as in the generator: by the main word of the address.
+  const p = key.split('.');
+  const word = p.length > 2 && p.at(-1).length === 2 && p.at(-2).length <= 3 && p.at(-1) !== '*' ? p.at(-3) : p.at(-2);
+  return `scriptlets/${hash(word) % FIX_FILES}.js`;
+}
+async function fixSite(host) {
+  const file = fixFile(host);
+  if (!file) return;
+  const { enabled, sites, groups } = await getSettings();
+  if (!enabled || !groups.ads || isAllowed(host, sites)) return;
+  const id = 'site_' + host;
+  if ((await chrome.scripting.getRegisteredContentScripts({ ids: [id] })).length) return;
+  const known = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id).filter((x) => x.startsWith('site_'));
+  if (known.length >= MAX_FIXED) await chrome.scripting.unregisterContentScripts({ ids: known });
+  await chrome.scripting.registerContentScripts([
+    pageScript(id, [`*://${host}/*`], file, sites, false), // visited addresses are never written to the disk
+  ]);
+  return file;
+}
+// A very fast server may answer before the first registration is done: then the script is added by hand.
+const fixing = new Map(); // host -> promise of the file, or of nothing when it was registered long ago
+function startFix(host) {
+  if (fixing.has(host)) return;
+  const own = fixSite(host).catch(() => {});
+  fixing.set(host, own);
+  own.then(() => setTimeout(() => fixing.delete(host), 1000));
+}
+chrome.webNavigation.onCommitted.addListener(async (d) => {
+  const file = await fixing.get(hostOf(d.url));
+  if (!file) return;
+  chrome.scripting.executeScript({
+    target: { tabId: d.tabId, frameIds: [d.frameId] }, files: [file], world: 'MAIN', injectImmediately: true,
+  }).catch(() => {});
+});
+
 async function apply() {
   const { enabled, sites, groups } = await getSettings();
-  const { lists = {}, applied, customStamp = 0 } = await chrome.storage.local.get(['lists', 'applied', 'customStamp']);
+  const { lists = {}, applied, customStamp = 0, siteStamp = '' } = await chrome.storage.local.get(['lists', 'applied', 'customStamp', 'siteStamp']);
   const on = (g) => enabled && (groups[g] ?? true);
 
-  await chrome.declarativeNetRequest.updateDynamicRules({
+  // Even a single changed rule makes Chromium reread all of them (about half a second).
+  if (siteStamp !== sites.join()) await chrome.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: [SITE_RULE],
     addRules: sites.length ? [{
       id: SITE_RULE,
@@ -327,6 +388,8 @@ async function apply() {
       condition: { requestDomains: sites, resourceTypes: ['main_frame'] },
     }] : [],
   });
+
+  await chrome.storage.local.set({ siteStamp: sites.join() });
 
   // Rewriting thousands of rules is only needed when the lists or their selection changed.
   const downloaded = BASE.map((g) => lists[g]?.updated ?? 0);
@@ -348,18 +411,17 @@ async function apply() {
     await chrome.storage.local.set({ applied: stamp, skippedRules: Math.max(0, rules.length - MAX_LIST_RULES) });
   }
 
-  await chrome.scripting.unregisterContentScripts();
-  if (on('ads')) {
-    await chrome.scripting.registerContentScripts([{
-      id: 'youtube',
-      matches: ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'],
-      ...(sites.length && { excludeMatches: sites.map(sitePattern) }),
-      js: ['youtube.js'],
-      world: 'MAIN',
-      runAt: 'document_start',
-      allFrames: true,
-      persistAcrossSessions: true,
-    }]);
+  // The same for scripts that run inside pages of particular sites.
+  const scriptStamp = JSON.stringify([chrome.runtime.getManifest().version, on('ads'), sites]);
+  if ((await chrome.storage.local.get('scripts')).scripts !== scriptStamp) {
+    await chrome.storage.local.remove('scripts');
+    await chrome.scripting.unregisterContentScripts();
+    if (on('ads')) {
+      await chrome.scripting.registerContentScripts([
+        pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], 'youtube.js', sites),
+      ]);
+    }
+    await chrome.storage.local.set({ scripts: scriptStamp });
   }
   await chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: enabled });
   await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
@@ -488,6 +550,9 @@ async function importBackup(data) {
 
 const WEEK = 7 * 24 * 60 * 60000;
 
+// A new version of the extension may read the same lists differently.
+const sourceOf = (g) => [chrome.runtime.getManifest().version, ...LIST_URLS[g]].join();
+
 async function updateLists() {
   // Each group updates on its own: one unavailable server does not hold back the others.
   const { subs = [] } = await chrome.storage.local.get('subs');
@@ -505,7 +570,7 @@ async function updateLists() {
       const { rules, cosmetic } = await convertLists(base[i].value, 0, skip);
       if (rules.length < 300) throw new Error(`unexpected number of rules: ${rules.length}`);
       Object.assign(update, { ['rules_' + g]: rules, ['cos_' + g]: cosmetic });
-      update.status[g] = { updated: Date.now(), rules: rules.length, from: LIST_URLS[g].join() };
+      update.status[g] = { updated: Date.now(), rules: rules.length, from: sourceOf(g) };
     } catch (e) {
       errors.push(e);
       update.status[g] = { error: e.message };
@@ -537,7 +602,7 @@ async function updateIfDue() {
   const { lists = {} } = await chrome.storage.local.get('lists');
   // An update of the extension may bring new sources: they are downloaded right away.
   const due = (l) => !l || l.error || Date.now() - (l.updated ?? 0) >= WEEK;
-  if (BASE.some((g) => due(lists[g]) || lists[g].from !== LIST_URLS[g].join())) await updateOnce();
+  if (BASE.some((g) => due(lists[g]) || lists[g].from !== sourceOf(g))) await updateOnce();
 }
 const tryUpdate = () => updateIfDue().catch((e) => console.warn('AdShield: lists not updated:', e));
 
@@ -555,6 +620,7 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => chrome.contextMenus.create({
     id: 'pick', title: 'Block element…', contexts: ['all'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
   }));
+  serial(() => chrome.storage.local.remove('scripts')); // the browser forgets them on every update
   serial(apply).then(tryUpdate, () => {});
   startInOpenTabs().catch(() => {});
 });
@@ -564,6 +630,10 @@ async function startInOpenTabs() {
     await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] }).catch(() => {});
   }
 }
+// If the browser stopped the worker halfway through applying the rules, finish the job on its next start.
+setTimeout(() => serial(async () => {
+  if (!(await chrome.storage.local.get('applied')).applied) await apply();
+}).catch(() => {}), 5000);
 chrome.runtime.onStartup.addListener(() => {
   // Rules and scripts persist between sessions, there is no need to apply them again.
   chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
@@ -690,6 +760,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'hide') {
     hide(sender, msg.tokens ?? null).then(reply, () => reply(false)); // the tab may already be closed
     return true;
+  }
+  if (msg.type === 'press') {
+    if (sender.tab) stateOf(sender.tab.id).url ||= sender.tab.url ?? '';
+    return false;
+  }
+  if (msg.type === 'link') {
+    if (sender.tab) noteLink(sender.tab.id, String(msg.url), Boolean(msg.followed));
+    return false;
   }
   const action = msg.type === 'addFilter' ? () => addPickedFilter(sender, msg.selector)
     : sender.url?.startsWith(chrome.runtime.getURL('')) && Object.hasOwn(PAGE_ACTIONS, msg.type) ? () => PAGE_ACTIONS[msg.type](msg) : null;

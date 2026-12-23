@@ -17,10 +17,14 @@ function say(text, { bad = false, stay = false } = {}) {
 }
 
 // Controls answer at once; the page is then brought in line with what was really saved.
+// While other changes are still being saved, the stored state is old: drawing it would flip a switch back.
+let saving = 0;
 async function run(type, data, busyText = '') {
   if (busyText) say(busyText, { stay: true });
+  saving++;
   const r = await ask(type, data);
-  await render();
+  saving--;
+  if (!saving) await render();
   say(r.ok ? T('saved') : `${T('saveFail')}: ${r.error}`, { bad: !r.ok });
   return r.ok;
 }
@@ -157,6 +161,7 @@ async function render() {
   const [s, { value: stats }] = await Promise.all([
     chrome.storage.local.get({ groups: {}, sites: [], subs: [], lists: {}, myFilters: '', skippedRules: 0 }), ask('stats'),
   ]);
+  if (saving) return; // a newer change will draw the page
   countTo($('nToday'), stats?.days[today()] ?? 0);
   countTo($('nTotal'), stats?.total ?? 0);
   drawChart(stats?.days ?? {});
@@ -255,8 +260,9 @@ $('file').onchange = async () => {
   }
 };
 
-// The language is chosen in the menu; an open dashboard follows it.
+// An open dashboard follows the menu: its switches and the language.
 chrome.storage.onChanged.addListener((changes) => {
+  if ((changes.groups || changes.sites) && !saving) render();
   if (!changes.lang) return;
   setLang(pickLang(changes.lang.newValue));
   checkedText = ''; // its message is translated as well

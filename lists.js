@@ -183,7 +183,10 @@ async function convertLists(texts, boost = 0, skip = []) {
   const generic = new Set(), noHide = new Set(), noGeneric = new Set();
   const popups = new Set(), popupAllow = new Set();
   const all = [];
+  const rejected = new Set(); // lines that are not understood or not supported
+  const regexLines = new Map(); // rule -> its line, to report regular expressions refused by the browser
 
+  // Both functions return true if the line will have an effect.
   function cosmetic(line, m) {
     if (m[0] === '#$#' || m[0] === '#%#') return;
     const text = line.slice(m.index + m[0].length).trim().replaceAll(':-abp-has(', ':has(').replaceAll(':-abp-contains(', ':has-text(').replace(/:remove\(\)$/, '');
@@ -196,14 +199,15 @@ async function convertLists(texts, boost = 0, skip = []) {
     if (m[0] === '#@#') {
       inc.filter(Boolean).forEach((d) => add(excepts, d, sel));
       if (!inc.length) globalExcept.add(sel);
-      return;
+      return true;
     }
     exc.filter(Boolean).forEach((d) => add(excepts, d, sel));
     if (!inc.length && sel[0] !== '{') generic.add(sel); // a script on every site would be too slow
     inc.filter(Boolean).forEach((d) => add(specific, d, sel));
+    return inc.length ? inc.some(Boolean) : sel[0] !== '{';
   }
 
-  function network(line, rules, merged) {
+  function network(line, rules, merged, source) {
     const allow = line.startsWith('@@');
     if (allow) line = line.slice(2);
     let pat = line, opts = [];
@@ -261,8 +265,10 @@ async function convertLists(texts, boost = 0, skip = []) {
       cond.regexFilter = regex;
       if (inc.length) cond.resourceTypes = uniq(inc);
       else if (exc.length) cond.excludedResourceTypes = uniq([...exc, 'main_frame']);
-      rules.push({ priority: strength(kind), action: makeAction(kind), condition: cond });
-      return;
+      const rule = { priority: strength(kind), action: makeAction(kind), condition: cond };
+      rules.push(rule);
+      regexLines.set(rule, source);
+      return true;
     }
     pat = pat.startsWith('|') ? pat.replace(/\*+$/, '') : pat.replace(/^\*+|\*+$/g, '');
     const h = /^\|\|([^/^*|:]+)\^$/.exec(pat);
@@ -277,19 +283,23 @@ async function convertLists(texts, boost = 0, skip = []) {
     if (allow && flags.has('document')) {
       type = 'allowAllRequests'; types = ['main_frame', 'sub_frame']; excluded = [];
       delete cond.domainType;
-    } else if (flags.size && !inc.length) return;
+    } else if (flags.size && !inc.length) {
+      // Not a network rule, but it may have been noted above.
+      return Boolean(host) && ((flags.has('popup') && !cond.initiatorDomains) || (allow && (flags.has('elemhide') || flags.has('generichide'))));
+    }
     if (types.length) cond.resourceTypes = uniq(types);
     else if (excluded.length) cond.excludedResourceTypes = uniq([...excluded, 'main_frame']);
     if (host) {
       if (cond.requestDomains) return;
       const key = JSON.stringify([makeAction(type), strength(type), Object.entries(cond).sort(([a], [b]) => (a < b ? -1 : 1))]);
       add(merged, key, host);
-      return;
+      return true;
     }
     if (!isAscii(pat) || pat.startsWith('||*') || pat.includes(' ')) return;
     if (/[^|]/.test(pat)) cond.urlFilter = pat;
     else if (!cond.initiatorDomains) return;
     rules.push({ priority: strength(type), action: makeAction(type), condition: cond });
+    return true;
   }
 
   for (const lines of sources) {
@@ -297,9 +307,10 @@ async function convertLists(texts, boost = 0, skip = []) {
     for (const line of lines) {
       if (!line || skipped.has(line) || line[0] === '!' || line[0] === '[' || /^#(\s|$)/.test(line)) continue;
       const m = SEPARATOR.exec(line);
-      if (m && line[0] === '/') continue; // rules for sites matched by a regular expression
-      if (m && !/[/$|]/.test(line.slice(0, m.index))) cosmetic(line, m);
-      else network(line.replace(HOSTS_LINE, '||$1^'), rules, merged);
+      const used = m && line[0] === '/' ? false // rules for sites matched by a regular expression
+        : m && !/[/$|]/.test(line.slice(0, m.index)) ? cosmetic(line, m)
+          : network(line.replace(HOSTS_LINE, '||$1^'), rules, merged, line);
+      if (!used) rejected.add(line);
     }
     for (const [key, hosts] of merged) {
       const [action, priority, cond] = JSON.parse(key);
@@ -317,8 +328,12 @@ async function convertLists(texts, boost = 0, skip = []) {
   }
   const lists = (map, drop) => Object.fromEntries(
     [...map].map(([k, v]) => [k, uniq([...v].filter((s) => !drop?.has(s)))]));
+  const good = await dropBadRegex(all);
+  for (const rule of good) regexLines.delete(rule);
+  for (const line of regexLines.values()) rejected.add(line);
   return {
-    rules: (await dropBadRegex(all)).map((r) => (boost ? { ...r, priority: r.priority + boost } : r)),
+    rejected,
+    rules: good.map((r) => (boost ? { ...r, priority: r.priority + boost } : r)),
     cosmetic: {
       globalExcept: uniq(globalExcept),
       index: lists(index),

@@ -7,10 +7,13 @@ const STATIC_ONLY = ['strict', 'links']; // rulesets that never need downloading
 const DEFAULTS = {
   enabled: true,
   sites: [],
-  groups: { ads: true, privacy: true, cookies: true, annoyances: true, strict: true, links: true },
+  groups: { ads: true, privacy: true, cookies: true, annoyances: true, strict: true, links: true, shorts: false },
+  pausedUntil: 0, // time when a temporary pause ends
 };
 const BADGE_COLOR = '#0f766e';
-const SITE_RULE = 1; // rule id for excluded sites; list rules start at 10
+const SITE_RULE = 1; // rule id for excluded sites
+const OFF_RULE = 2; // allows everything while protection is off
+const FIRST_LIST_RULE = 10;
 
 let settingsPromise;
 function getSettings() {
@@ -30,9 +33,10 @@ function serial(task) {
 // ---------- Cosmetic data ----------
 
 // Data is stored in small pieces so that a page only reads what it needs:
-// core - shared data, index - selectors by token, popups - ad domains for new tabs,
-// spec_N - rules and exceptions (x) for individual sites.
-const LAYOUT = 5; // bump when the layout changes: the data is then rebuilt automatically
+// core - shared data, index_GROUP - selectors by token, popups - ad domains for new tabs,
+// spec_N - rules and exceptions (x) for individual sites. Everything is kept apart by group,
+// so a change in the user's filters does not touch the large lists.
+const LAYOUT = 6; // bump when the layout changes: the data is then rebuilt automatically
 const SHARDS = 256;
 const SPEC_KEYS = Array.from({ length: SHARDS }, (_, i) => 'spec_' + i);
 
@@ -43,11 +47,11 @@ function hash(key) {
 }
 const shardOf = (key) => SPEC_KEYS[hash(key) % SHARDS];
 
-function pack(cosmetic) {
-  const out = { core: { layout: LAYOUT, unhide: cosmetic.mine?.globalExcept ?? [] }, index: {}, popups: [] };
-  for (const k of SPEC_KEYS) out[k] = {};
+// Writes the data of the given groups into out.
+function pack(cosmetic, out, groups) {
   const site = (host) => (out[shardOf(host)][host] ??= {});
-  for (const g of GROUPS) {
+  if (groups.includes('mine')) out.core.unhide = cosmetic.mine?.globalExcept ?? [];
+  for (const g of groups) {
     const { index = {}, always = [], specific = {}, except = {}, noHide = [], noGeneric = [], popups = [] } = cosmetic[g] ?? {};
     const entries = Object.entries(index);
     out.core[g] = {
@@ -60,10 +64,10 @@ function pack(cosmetic) {
       if (t[0] === '~') continue;
       buckets[hash(t) % BUCKETS].push(s.length === 1 && s[0] === t ? t : [t, ...s.map((x) => x.replaceAll('\t', ' '))].join('\t'));
     }
-    out.index[g] = buckets.map((lines) => lines.join('\n'));
-    out.popups = out.popups.concat(popups); // may be too long for push(...)
+    out['index_' + g] = buckets.map((lines) => lines.join('\n'));
+    out.popups[g] = popups;
     for (const [host, list] of Object.entries(specific)) site(host)[g] = list;
-    for (const [host, list] of Object.entries(except)) (site(host).x ??= []).push(...list);
+    for (const [host, list] of Object.entries(except)) (site(host).x ??= {})[g] = list;
   }
   return out;
 }
@@ -84,10 +88,39 @@ async function rebuildData() {
     const bundled = await fetch(chrome.runtime.getURL('data/cosmetic.json')).then((r) => r.json());
     for (const g of BASE) cosmetic[g] ??= bundled[g];
   }
-  const data = pack(cosmetic);
+  const empty = { core: { layout: LAYOUT }, popups: {} };
+  for (const k of SPEC_KEYS) empty[k] = {};
+  const data = pack(cosmetic, empty, GROUPS);
   await chrome.storage.local.set(data);
+  await chrome.storage.local.remove('index'); // from versions before 3.0.2
   forgetData();
   return data.core;
+}
+
+// Replaces the data of a few small groups. Only the pieces with their sites are read and written.
+// The sources are saved in the same step, so both always match.
+async function updateData(before, after, sources) {
+  const groups = Object.keys(after);
+  const { core, popups } = await chrome.storage.local.get(['core', 'popups']);
+  if (core?.layout !== LAYOUT) {
+    await chrome.storage.local.set(sources);
+    return rebuildData();
+  }
+  const hostsOf = (c) => [...Object.keys(c?.specific ?? {}), ...Object.keys(c?.except ?? {})];
+  const old = new Set(groups.flatMap((g) => hostsOf(before[g])));
+  const names = [...new Set([...old, ...groups.flatMap((g) => hostsOf(after[g]))].map(shardOf))];
+  const pieces = await chrome.storage.local.get(names);
+  for (const n of names) pieces[n] ??= {};
+  for (const host of old) {
+    const site = pieces[shardOf(host)][host];
+    if (!site) continue;
+    for (const g of groups) {
+      delete site[g];
+      if (site.x) delete site.x[g];
+    }
+  }
+  await chrome.storage.local.set({ ...pack(after, { core, popups, ...pieces }, groups), ...sources });
+  forgetData();
 }
 
 async function readCore() {
@@ -131,8 +164,8 @@ class Index {
 
 async function readIndex() {
   await loadCore(); // makes sure the data has been laid out
-  const { index } = await chrome.storage.local.get('index');
-  return Object.fromEntries(GROUPS.map((g) => [g, new Index(index[g])]));
+  const stored = await chrome.storage.local.get(GROUPS.map((g) => 'index_' + g));
+  return Object.fromEntries(GROUPS.map((g) => [g, new Index(stored['index_' + g])]));
 }
 function loadIndex() {
   indexPromise ??= readIndex().catch((e) => { indexPromise = undefined; throw e; });
@@ -140,7 +173,7 @@ function loadIndex() {
 }
 
 function loadPopups() {
-  popupsPromise ??= loadCore().then(() => chrome.storage.local.get('popups')).then((s) => new Set(s.popups))
+  popupsPromise ??= loadCore().then(() => chrome.storage.local.get('popups')).then((s) => new Set(Object.values(s.popups).flat()))
     .catch((e) => { popupsPromise = undefined; throw e; });
   return popupsPromise;
 }
@@ -250,7 +283,7 @@ async function selectorsFor(host, groups, tokens) {
     }
   }
   if (found.size) {
-    for (const site of own) site.x?.forEach((s) => found.delete(s));
+    for (const site of own) for (const list of Object.values(site.x ?? {})) list.forEach((s) => found.delete(s));
     core.unhide.forEach((s) => found.delete(s));
   }
   return { selectors: [...found], generic };
@@ -308,13 +341,13 @@ function sitePattern(host) {
 }
 
 async function replaceListRules(rules) {
-  const removeRuleIds = (await chrome.declarativeNetRequest.getDynamicRules())
-    .map((r) => r.id).filter((id) => id !== SITE_RULE);
+  // Ids that do not exist are ignored: this is faster than reading all the old rules first.
+  const removeRuleIds = Array.from({ length: MAX_LIST_RULES }, (_, i) => i + FIRST_LIST_RULE);
   // A single invalid rule rejects the whole set: drop it and try again.
   for (let bad = 0; ; bad++) {
     try {
       await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules: rules });
-      return;
+      return rules.length;
     } catch (e) {
       const id = Number(/rule with id (\d+)/i.exec(e.message)?.[1]);
       const rest = rules.filter((r) => r.id !== id);
@@ -375,52 +408,70 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
 
 async function apply() {
   const { enabled, sites, groups } = await getSettings();
-  const { lists = {}, applied, customStamp = 0, siteStamp = '' } = await chrome.storage.local.get(['lists', 'applied', 'customStamp', 'siteStamp']);
-  const on = (g) => enabled && (groups[g] ?? true);
+  const { lists = {}, applied, appliedRules, customStamp = 0, siteStamp } = await chrome.storage.local.get(['lists', 'applied', 'appliedRules', 'customStamp', 'siteStamp']);
+  const { version } = chrome.runtime.getManifest();
+  const on = (g) => groups[g] ?? true;
 
   // Even a single changed rule makes Chromium reread all of them (about half a second).
-  if (siteStamp !== sites.join()) await chrome.declarativeNetRequest.updateDynamicRules({
-    removeRuleIds: [SITE_RULE],
-    addRules: sites.length ? [{
+  // Turning protection off adds one rule that allows everything: the lists stay in place, ready to be used again.
+  const siteState = JSON.stringify([enabled, sites]);
+  if (siteStamp !== siteState) {
+    const addRules = [];
+    if (sites.length) addRules.push({
       id: SITE_RULE,
       priority: 100,
       action: { type: 'allowAllRequests' },
       condition: { requestDomains: sites, resourceTypes: ['main_frame'] },
-    }] : [],
-  });
-
-  await chrome.storage.local.set({ siteStamp: sites.join() });
+    });
+    if (!enabled) addRules.push({
+      id: OFF_RULE,
+      priority: 100,
+      action: { type: 'allow' },
+      condition: { resourceTypes: Object.values(chrome.declarativeNetRequest.ResourceType) },
+    });
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [SITE_RULE, OFF_RULE], addRules });
+    await chrome.storage.local.set({ siteStamp: siteState });
+  }
 
   // Rewriting thousands of rules is only needed when the lists or their selection changed.
   const downloaded = BASE.map((g) => lists[g]?.updated ?? 0);
-  const stamp = JSON.stringify([chrome.runtime.getManifest().version, downloaded, customStamp, enabled, groups]);
+  const all = [...BASE, ...STATIC_ONLY];
+  const stamp = JSON.stringify([version, downloaded, customStamp, all.filter(on)]);
   if (stamp !== applied) {
     await chrome.storage.local.remove('applied');
     // The user's own filters come first, so the limit can never push them out.
     const active = ['mine', ...BASE.filter((g) => lists[g]?.updated), 'subs'].filter(on);
-    const stored = await chrome.storage.local.get(active.map((g) => 'rules_' + g));
-    const rules = active.flatMap((g) => stored['rules_' + g] ?? []);
-    await replaceListRules(rules.slice(0, MAX_LIST_RULES).map((r, i) => ({ ...r, id: i + 10 })));
+    // Bundled rulesets are switched by the browser itself: the downloaded rules may stay as they are.
+    const rulesStamp = JSON.stringify([version, downloaded, customStamp, active]);
+    if (rulesStamp !== appliedRules) {
+      await chrome.storage.local.remove('appliedRules');
+      const stored = await chrome.storage.local.get(active.map((g) => 'rules_' + g));
+      const rules = active.flatMap((g) => stored['rules_' + g] ?? []);
+      const listRules = await replaceListRules(rules.slice(0, MAX_LIST_RULES).map((r, i) => ({ ...r, id: i + FIRST_LIST_RULE })));
+      await chrome.storage.local.set({ appliedRules: rulesStamp, listRules, skippedRules: Math.max(0, rules.length - MAX_LIST_RULES) });
+    }
     // Bundled lists are only needed until fresh ones have been downloaded.
-    const all = [...BASE, ...STATIC_ONLY];
     const enable = all.filter((g) => on(g) && !lists[g]?.updated);
     await chrome.declarativeNetRequest.updateEnabledRulesets({
       enableRulesetIds: enable,
       disableRulesetIds: all.filter((g) => !enable.includes(g)),
     });
-    await chrome.storage.local.set({ applied: stamp, skippedRules: Math.max(0, rules.length - MAX_LIST_RULES) });
+    await chrome.storage.local.set({ applied: stamp });
   }
 
-  // The same for scripts that run inside pages of particular sites.
-  const scriptStamp = JSON.stringify([chrome.runtime.getManifest().version, on('ads'), sites]);
+  // The same for scripts and styles that are added to pages of particular sites.
+  const player = enabled && on('ads'), hideShorts = enabled && groups.shorts;
+  const scriptStamp = JSON.stringify([version, player, hideShorts, sites]);
   if ((await chrome.storage.local.get('scripts')).scripts !== scriptStamp) {
     await chrome.storage.local.remove('scripts');
     await chrome.scripting.unregisterContentScripts();
-    if (on('ads')) {
-      await chrome.scripting.registerContentScripts([
-        pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], 'youtube.js', sites),
-      ]);
-    }
+    const scripts = [];
+    if (player) scripts.push(pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], 'youtube.js', sites));
+    if (hideShorts) scripts.push({
+      id: 'shorts', matches: ['*://*.youtube.com/*'], css: ['shorts.css'], runAt: 'document_start',
+      ...(sites.length && { excludeMatches: sites.map(sitePattern) }),
+    });
+    if (scripts.length) await chrome.scripting.registerContentScripts(scripts);
     await chrome.storage.local.set({ scripts: scriptStamp });
   }
   await chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: enabled });
@@ -433,10 +484,18 @@ async function saveSettings(change) {
   forgetHot();
 }
 
-function setState({ enabled, groups, site, siteAllowed }) {
+function setState({ enabled, groups, site, siteAllowed, pause }) {
   return serial(async () => {
     const s = structuredClone(await getSettings());
-    if (enabled !== undefined) s.enabled = Boolean(enabled);
+    if (enabled !== undefined) {
+      s.enabled = Boolean(enabled);
+      s.pausedUntil = 0;
+    }
+    if (pause > 0) {
+      s.enabled = false;
+      s.pausedUntil = Date.now() + pause * 60000;
+      await chrome.alarms.create('resume', { when: s.pausedUntil });
+    }
     if (groups) for (const g of Object.keys(DEFAULTS.groups)) if (g in groups) s.groups[g] = Boolean(groups[g]);
     if (site) {
       const host = normalizeHost(site);
@@ -450,6 +509,18 @@ function setState({ enabled, groups, site, siteAllowed }) {
   });
 }
 
+// Ends a temporary pause when its time has come, also after the browser was closed in the meantime.
+const resumeIfDue = () => serial(async () => {
+  const s = await getSettings();
+  if (!s.pausedUntil) return;
+  if (Date.now() < s.pausedUntil) {
+    await chrome.alarms.create('resume', { when: s.pausedUntil });
+    return;
+  }
+  await saveSettings({ ...s, enabled: true, pausedUntil: 0 });
+  await apply();
+});
+
 function normalizeHost(text) {
   const host = hostOf(/^https?:\/\//i.test(text) ? text : 'http://' + String(text).trim());
   return /^[a-z0-9.-]+$/.test(host) ? host.replace(/^www\./, '') : '';
@@ -459,28 +530,39 @@ function normalizeHost(text) {
 
 const subKey = (url) => 'sub:' + url;
 
-// Converts the user's filters and subscribed lists. Must run inside serial().
-async function compileCustom() {
-  const { myFilters = '', subs = [] } = await chrome.storage.local.get(['myFilters', 'subs']);
-  const active = subs.filter((s) => s.on);
-  const texts = await chrome.storage.local.get(active.map((s) => subKey(s.url)));
-  // Own filters get a higher priority, so they win over every list.
-  const mine = await convertLists([myFilters], 6);
-  const other = await convertLists(active.map((s) => texts[subKey(s.url)]).filter(Boolean));
+async function convertMine() {
+  const { myFilters = '' } = await chrome.storage.local.get('myFilters');
+  return convertLists([myFilters], 6); // a higher priority, so own filters win over every list
+}
+async function convertSubs() {
+  const { subs = [] } = await chrome.storage.local.get('subs');
+  const keys = subs.filter((s) => s.on).map((s) => subKey(s.url));
+  const texts = await chrome.storage.local.get(keys);
+  return convertLists(keys.map((k) => texts[k]).filter(Boolean));
+}
 
-  const before = await chrome.storage.local.get(['rules_mine', 'rules_subs']);
-  const after = { rules_mine: mine.rules, rules_subs: other.rules };
-  await chrome.storage.local.set({ ...after, cos_mine: mine.cosmetic, cos_subs: other.cosmetic });
-  if (JSON.stringify([before.rules_mine ?? [], before.rules_subs ?? []]) !== JSON.stringify([mine.rules, other.rules])) {
-    await chrome.storage.local.set({ customStamp: Date.now() });
+// Converts the user's filters ('mine') and subscribed lists ('subs'). Must run inside serial().
+// full = the built-in lists have changed as well, so all data is laid out again.
+async function compileCustom(groups, full = false) {
+  const stored = await chrome.storage.local.get(groups.flatMap((g) => ['rules_' + g, 'cos_' + g]));
+  const before = {}, after = {}, update = {};
+  for (const g of groups) {
+    const { rules, cosmetic } = await (g === 'mine' ? convertMine() : convertSubs());
+    before[g] = stored['cos_' + g];
+    after[g] = update['cos_' + g] = cosmetic;
+    update['rules_' + g] = rules;
+    if (JSON.stringify(stored['rules_' + g] ?? []) !== JSON.stringify(rules)) update.customStamp = Date.now();
   }
-  await rebuildData();
+  if (full) {
+    await chrome.storage.local.set(update);
+    await rebuildData();
+  } else await updateData(before, after, update);
   await apply();
 }
 
 const setFilters = (text) => serial(async () => {
   await chrome.storage.local.set({ myFilters: String(text).slice(0, 1e6) });
-  await compileCustom();
+  await compileCustom(['mine']);
 });
 
 function addPickedFilter(sender, selector) {
@@ -494,7 +576,7 @@ function addPickedFilter(sender, selector) {
     const line = `${host}##${selector}`;
     if (myFilters.split('\n').includes(line)) return;
     await chrome.storage.local.set({ myFilters: (myFilters.trimEnd() + '\n' + line).trimStart() + '\n' });
-    await compileCustom();
+    await compileCustom(['mine']);
   });
 }
 
@@ -525,7 +607,7 @@ async function setSub({ url, name, on = true, remove = false }) {
     else subs[at] = { ...subs[at], ...sub, name: subs[at].name };
     if (remove || !on) await chrome.storage.local.remove(subKey(sub.url));
     await chrome.storage.local.set({ subs });
-    await compileCustom();
+    await compileCustom(['subs']);
   });
 }
 
@@ -536,12 +618,13 @@ async function importBackup(data) {
     await saveSettings({
       enabled: Boolean(enabled),
       sites: [...new Set(sites.map(normalizeHost).filter(Boolean))],
-      groups: Object.fromEntries(Object.keys(DEFAULTS.groups).map((g) => [g, groups[g] !== false])),
+      groups: Object.fromEntries(Object.entries(DEFAULTS.groups).map(([g, usual]) => [g, Boolean(groups[g] ?? usual)])),
+      pausedUntil: 0,
     });
     const subs = (data.subs ?? []).filter((s) => /^https:\/\//.test(s?.url))
       .map((s) => ({ url: new URL(s.url).href, name: String(s.name ?? s.url).slice(0, 80), on: Boolean(s.on) }));
     await chrome.storage.local.set({ subs, myFilters: String(data.myFilters ?? '').slice(0, 1e6) });
-    await compileCustom();
+    await compileCustom(['mine', 'subs']);
   });
   await updateOnce();
 }
@@ -587,7 +670,7 @@ async function updateLists() {
       return fresh && s.on ? { ...s, updated: fresh.updated, error: fresh.error } : s;
     });
     await chrome.storage.local.set({ ...data, lists, subs: merged });
-    await compileCustom();
+    await compileCustom(['mine', 'subs'], true);
   });
   if (errors.length === BASE.length) throw errors[0];
 }
@@ -612,7 +695,10 @@ async function schedule() {
     await chrome.alarms.create('lists', { delayInMinutes: 5, periodInMinutes: 360 });
   }
 }
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'lists') tryUpdate(); });
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === 'lists') tryUpdate();
+  if (a.name === 'resume') resumeIfDue().catch(() => {});
+});
 
 chrome.runtime.onInstalled.addListener(() => {
   loadCore().catch((e) => console.error('AdShield:', e)); // lay out the data ahead of time
@@ -638,6 +724,7 @@ chrome.runtime.onStartup.addListener(() => {
   // Rules and scripts persist between sessions, there is no need to apply them again.
   chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
   schedule();
+  resumeIfDue().catch(() => {});
 });
 
 // ---------- Element picker, menu and shortcuts ----------

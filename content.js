@@ -139,6 +139,7 @@
     }
     flush();
     if (seen.size > MAX_TOKENS) observer?.disconnect();
+    if (seenClassLists.size > MAX_TOKENS) seenClassLists.clear();
   }
   function flush() {
     if (fresh.length) send(fresh);
@@ -154,10 +155,29 @@
     scanAll();
     if (stopped) return;
     observer = new MutationObserver((records) => {
-      for (const r of records) for (const n of r.addedNodes) if (n.nodeType === Node.ELEMENT_NODE) roots.push(n);
+      for (const r of records) {
+        if (r.type === 'attributes') noteChange(r.target, r.attributeName);
+        else for (const n of r.addedNodes) if (n.nodeType === Node.ELEMENT_NODE) roots.push(n);
+      }
       if (roots.length) schedule();
     });
-    observer.observe(document, { childList: true, subtree: true });
+    observer.observe(document, { childList: true, subtree: true, attributeFilter: ['class', 'id'] });
+  }
+
+  // A box may become an ad later, when the page changes its class or id. Values that are already known
+  // are skipped at once, so menus and animations that switch the same classes cost next to nothing.
+  let changed = new Set();
+  let changeTimer;
+  function noteChange(el, attribute) {
+    const value = el.getAttribute(attribute);
+    if (!value || (attribute === 'id' ? seen.has('#' + value) : seenClassLists.has(value))) return;
+    changed.add(el);
+    changeTimer ??= setTimeout(() => {
+      changeTimer = undefined;
+      work.push([...changed]);
+      changed = new Set();
+      schedule();
+    }, 100);
   }
 
   if (document.readyState === 'loading') {

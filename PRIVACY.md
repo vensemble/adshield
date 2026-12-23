@@ -4,6 +4,7 @@ AdShield does not collect, send or sell any data.
 
 - **No servers.** The project has no backend, analytics or accounts.
 - **Network requests.** The extension only downloads filter lists: from `easylist.to`, `secure.fanboy.co.nz` and `raw.githubusercontent.com`, and from the addresses of regional or custom lists you turn on. The hosts of these lists see your IP address, as with any download.
+- **Report this site.** Only when you press this button, a form on `github.com` opens with the site name, the AdShield and browser versions and the switches that are off. GitHub receives them when the form opens. The full page address is not included, and nothing is published until you submit the form.
 - **Stored on your device.** Settings, your filters, excluded sites and daily counts of blocked requests. Addresses of pages you visit are not recorded.
 - **Kept in memory only.** Hiding rules that were useful on recently opened sites, together with the site names, to hide ads faster on the next page. The address of an open tab and the last clicked link, to tell ads from the tabs you wanted. They are erased when the browser closes and are never saved for private windows.
 - **Clean links.** Adds the `Sec-GPC: 1` header to requests, which asks sites not to sell or share your data. You can turn it off in the menu.
@@ -16,6 +17,6 @@ AdShield does not collect, send or sell any data.
 | `declarativeNetRequest`, `declarativeNetRequestFeedback` | Block requests and show how many were blocked |
 | `scripting` | Insert hiding rules, stop blocker detection on some sites and start the element picker |
 | `storage`, `unlimitedStorage` | Keep settings and filter lists |
-| `alarms` | Update lists weekly |
+| `alarms` | Update lists weekly and end a pause |
 | `webNavigation` | Close ad pop-up tabs, undo forced redirects and count blocked requests |
 | `contextMenus` | "Block element" in the right-click menu |

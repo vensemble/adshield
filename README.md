@@ -40,8 +40,10 @@
 | 🔀 **Redirect chains** | Closes tabs that jump from site to site on their own, and returns you from forced redirects to ad domains |
 | 👻 **Invisible traps** | Removes transparent links that cover a page and catch the first click |
 | 💪 **Strict mode** | Also blocks social widgets, marketing tools and crypto miners |
+| 📱 **No Shorts** | Optional switch that removes Shorts from YouTube |
+| ⏸️ **Pause** | Turns protection off for 30 minutes and back on by itself |
 | 🌍 **Regional lists** | One-click lists for German, French, Spanish, Italian, Portuguese, Polish, Dutch, Chinese, Japanese and Turkish sites |
-| 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL |
+| 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL. Lines that will not work are pointed out |
 | 📊 **Statistics** | See what was blocked today and over the last 14 days |
 | 💾 **Backup** | Export and import all settings as one file |
 | 🔄 **Weekly updates** | Lists refresh on their own, and one offline server never holds back the others |
@@ -105,6 +107,8 @@ Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **
 
 > [!IMPORTANT]
 > Keep the folder where it is: the browser loads the extension from it.
+
+**Updating:** replace the files in this folder with the new ones and press **Reload** on the AdShield card at `chrome://extensions`. Your settings stay.
 
 Tested in Chromium 159. It should work in other Chromium browsers, version 120 or newer.
 
@@ -172,6 +176,7 @@ flowchart LR
 | `scriptlets/` | Fixes for single sites, made from uBlock Origin filters |
 | `filters/adshield.txt` | Our own small filter list |
 | `youtube.js` | Removes ads from the YouTube player |
+| `shorts.css` | Hides YouTube Shorts when the switch is on |
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty stand-ins for ad scripts |
 | `rules/`, `data/` | Built-in copy of the lists, used until fresh ones are downloaded |
@@ -188,7 +193,7 @@ AdShield has no servers, no analytics and no account. It connects to the interne
 <details>
 <summary>🔧 <b>A site looks broken. What should I do?</b></summary>
 <br>
-Open the menu and turn off the switch next to the site address, then reload the page. If that helps, please <a href="https://github.com/vensemble/adshield/issues/new/choose">report the site</a>.
+Open the menu and turn off the switch next to the site address, then reload the page. If that helps, please press <b>Report this site</b> in the menu.
 </details>
 
 <details>

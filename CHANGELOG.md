@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.0.2
+
+### New
+- Ads that appear later are hidden too: when a page turns an existing box into an ad by changing its class or id
+- **Pause for 30 minutes** in the menu: protection comes back on its own
+- **Report this site** in the menu opens a ready GitHub form with the site name, the version and the switches that are off
+- **Hide YouTube Shorts**, a switch on the Protection page, off by default
+- **My filters** shows the lines that will not work; a click selects the line
+
+### Speed
+Median times on one computer, 3.0.1 → 3.0.2:
+- Switching Strict mode: 1637 → 2 ms. Only the rules that really changed are written
+- Turning protection off or on: 862 → 585 ms. The lists stay in place
+- Saving your own filter or a picked element: 569 → 80 ms. The built-in lists are no longer rebuilt
+- Counting the active rules in the dashboard: 448 ms → less than 1 ms after the first time
+- Page load time is the same
+
+### Updating
+- After replacing the files, press **Reload** on the AdShield card at `chrome://extensions`. Your settings stay
+
 ## 3.0.1
 
 - Blocks banners that a site keeps on its own server, recognized by file names such as `ads_banner`

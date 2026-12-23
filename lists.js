@@ -2,15 +2,19 @@
 // Downloads filter lists and converts them to declarativeNetRequest rules.
 
 // Groups match the switches in the menu.
+const UBO = 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/';
+const HAGEZI = 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/';
+const POPUP_LIST = HAGEZI + 'popupads.txt';
 const LIST_URLS = {
-  ads: ['https://easylist.to/easylist/easylist.txt'],
-  privacy: [
-    'https://easylist.to/easylist/easyprivacy.txt',
-    'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.mini.txt',
+  ads: [
+    'https://easylist.to/easylist/easylist.txt',
+    ...['filters', 'filters-2023', 'filters-2024', 'filters-2025', 'filters-2026', 'quick-fixes', 'unbreak'].map((n) => `${UBO}${n}.txt`),
+    POPUP_LIST,
   ],
+  privacy: ['https://easylist.to/easylist/easyprivacy.txt', HAGEZI + 'pro.plus.mini.txt', UBO + 'privacy.txt', UBO + 'badware.txt'],
   cookies: ['https://secure.fanboy.co.nz/fanboy-cookiemonster.txt'],
+  annoyances: ['https://secure.fanboy.co.nz/fanboy-annoyance.txt'],
 };
-const LIST_NAMES = { ads: 'EasyList', privacy: 'EasyPrivacy + HaGeZi Multi Pro++ mini', cookies: 'Fanboy Cookie List' };
 
 // Optional regional lists offered in the dashboard.
 const ABP = 'https://easylist-downloads.adblockplus.org/';
@@ -32,10 +36,26 @@ const TYPES = {
   subdocument: 'sub_frame', object: 'object', media: 'media', font: 'font',
   websocket: 'websocket', ping: 'ping', other: 'other',
 };
+// Short option names used by uBlock Origin lists.
+const ALIASES = {
+  css: 'stylesheet', frame: 'subdocument', xhr: 'xmlhttprequest', beacon: 'ping', doc: 'document',
+  ehide: 'elemhide', ghide: 'generichide', popunder: 'popup', '3p': 'third-party',
+};
+const METHODS = new Set(['connect', 'delete', 'get', 'head', 'options', 'patch', 'post', 'put']);
+// Harmless stand-ins: the page gets an empty file instead of an error, so fewer sites notice the blocker.
+const STAND_INS = {
+  noopjs: 'noop.js', 'noop.js': 'noop.js', noopcss: 'noop.css', 'noop.css': 'noop.css', nooptext: 'noop.txt', 'noop.txt': 'noop.txt',
+  empty: 'noop.txt', noopframe: 'noop.html', 'noop.html': 'noop.html', '1x1.gif': '1x1.gif', '1x1-transparent.gif': '1x1.gif',
+  '2x2.png': '1x1.gif', '2x2-transparent.png': '1x1.gif',
+};
+// A stronger rule wins. "important" rules win over every exception in the lists.
+const PRIORITY = { block: 1, redirect: 2, allow: 3, allowAllRequests: 4, important: 5 };
+// Selectors that need a script instead of plain CSS.
+const PROCEDURAL = /:(?:-abp-|has-text\(|contains\(|upward\(|matches-|xpath\(|min-text-length\(|watch-attr\(|others\(|style\(|remove|if\(|if-not\(|nth-ancestor\(|shadow\()/;
 const HOST = /^(?=.{3,253}$)[a-z0-9_-]+(\.[a-z0-9_-]+)+$/;
 const HOSTS_LINE = /^(?:0\.0\.0\.0|127\.0\.0\.1)\s+([\w.-]+)(?:\s*#.*)?$/; // hosts file format
 const SEPARATOR = /#@#|#\?#|#\$#|#%#|##/;
-const OPTIONS = /\$(~?[a-z][a-z0-9_-]*(?:=[^$]*)?(?:,.*)?)$/;
+const OPTIONS = /\$(~?[a-z0-9_][a-z0-9_-]*(?:=[^$]*)?(?:,.*)?)$/;
 // Found on almost any page, so content.js does not report them.
 const COMMON_ATTRS = new Set(['href', 'src', 'style', 'title', 'alt', 'width', 'height', 'type', 'name', 'target', 'rel']);
 const isAscii = (s) => /^[\x00-\x7f]*$/.test(s);
@@ -75,8 +95,32 @@ function selectorToken(sel) {
   return '';
 }
 
+// Lists may contain parts for particular browsers: !#if env_chromium ... !#else ... !#endif
+const TRUE_HERE = new Set(['env_chromium', 'env_mv3', 'ext_ublock', 'ext_ubol']);
+function preprocess(text) {
+  if (!text.includes('!#if')) return text;
+  const holds = (expression) => expression.replace(/[()\s]/g, '').split('||')
+    .some((all) => all.split('&&').every((t) => (t[0] === '!' ? !TRUE_HERE.has(t.slice(1)) : TRUE_HERE.has(t))));
+  const stack = [], out = [];
+  for (const line of text.split('\n')) {
+    if (line.startsWith('!#if ')) stack.push(holds(line.slice(5)));
+    else if (line.startsWith('!#else')) stack.push(!stack.pop());
+    else if (line.startsWith('!#endif')) stack.pop();
+    else if (stack.every(Boolean)) out.push(line);
+  }
+  return out.join('\n');
+}
+const linesOf = (text) => new Set(preprocess(text).split(/\r?\n/).map((l) => l.trim()));
+
 // boost raises the priority of all rules, so the user's filters win over the lists.
-async function convertLists(texts, boost = 0) {
+// Lines that also occur in the texts of skip are left out.
+async function convertLists(texts, boost = 0, skip = []) {
+  const sources = texts.map(linesOf);
+  const skipped = new Set((skip ?? []).flatMap((t) => [...linesOf(t)]));
+  // "rule$badfilter" cancels the same rule in any of the lists.
+  for (const lines of sources) {
+    for (const line of lines) if (line.endsWith('badfilter')) skipped.add(line.replace(/[$,]badfilter$/, ''));
+  }
   const specific = new Map(), excepts = new Map(), globalExcept = new Set();
   const generic = new Set(), noHide = new Set(), noGeneric = new Set();
   const popups = new Set(), popupAllow = new Set();
@@ -84,9 +128,9 @@ async function convertLists(texts, boost = 0) {
 
   function cosmetic(line, m) {
     if (m[0] === '#$#' || m[0] === '#%#') return;
-    const sel = line.slice(m.index + m[0].length).trim().replaceAll(':-abp-has(', ':has(');
-    if (!sel || sel.includes(':-abp-') || /[{}]|\/\*/.test(sel)) return;
-    const doms = line.slice(0, m.index).split(',').filter(Boolean);
+    const sel = line.slice(m.index + m[0].length).trim().replaceAll(':-abp-has(', ':has(').replace(/:remove\(\)$/, '');
+    if (!sel || /^(?:\+js|\^|script:)/.test(sel) || PROCEDURAL.test(sel) || /[{}]|\/\*/.test(sel)) return;
+    const doms = line.slice(0, m.index).split(',').filter((d) => d && d !== '*');
     const inc = doms.filter((d) => d[0] !== '~').map(puny);
     const exc = doms.filter((d) => d[0] === '~').map((d) => puny(d.slice(1)));
     if (m[0] === '#@#') {
@@ -110,10 +154,13 @@ async function convertLists(texts, boost = 0) {
     }
     const regex = pat.length > 2 && pat.startsWith('/') && pat.endsWith('/') ? pat.slice(1, -1) : '';
     const cond = {}, inc = [], exc = [], flags = new Set();
+    let important = false, everything = false, standIn = '';
     for (const o of opts) {
-      const neg = o.startsWith('~'), name = o.replace(/^~+/, '');
+      let neg = o.startsWith('~'), name = o.replace(/^~+/, '');
+      name = ALIASES[name] ?? name.replace(/^from=/, 'domain=');
+      if (name === '1p' || name === 'first-party') { name = 'third-party'; neg = !neg; }
       if (Object.hasOwn(TYPES, name)) (neg ? exc : inc).push(TYPES[name]);
-      else if (name === 'third-party' || name === '3p') cond.domainType = neg ? 'firstParty' : 'thirdParty';
+      else if (name === 'third-party') cond.domainType = neg ? 'firstParty' : 'thirdParty';
       else if (name === 'match-case') cond.isUrlFilterCaseSensitive = true;
       else if (name.startsWith('domain=')) {
         const ds = name.slice(7).split('|').filter(Boolean);
@@ -125,14 +172,36 @@ async function convertLists(texts, boost = 0) {
         if (e.length) cond.excludedInitiatorDomains = uniq(e);
       } else if (['popup', 'document', 'elemhide', 'generichide', 'genericblock'].includes(name)) {
         if (!neg) flags.add(name);
-      } else return;
+      } else if (name === 'important') important = true;
+      else if (name === 'all') everything = true;
+      else if (name.startsWith('denyallow=') || name.startsWith('to=')) {
+        const ds = name.slice(name.indexOf('=') + 1).split('|');
+        const no = name[0] === 'd' ? ds : ds.filter((d) => d[0] === '~').map((d) => d.slice(1));
+        const yes = name[0] === 'd' ? [] : ds.filter((d) => d[0] !== '~');
+        if (![...no, ...yes].every((d) => HOST.test(puny(d)))) return;
+        if (no.length) cond.excludedRequestDomains = uniq(no.map(puny));
+        if (yes.length) cond.requestDomains = uniq(yes.map(puny));
+      } else if (name.startsWith('method=')) {
+        const ms = name.slice(7).split('|');
+        if (!ms.every((x) => METHODS.has(x))) return;
+        cond.requestMethods = uniq(ms);
+      } else if (name.startsWith('redirect=')) {
+        standIn = STAND_INS[name.slice(9).split(':')[0]];
+        if (!standIn || allow) return;
+      } else if (!/^_+$/.test(name)) return;
     }
+    if (everything && !allow) { inc.push(...Object.values(TYPES), 'main_frame'); flags.add('popup'); }
+    // Blocking a whole page is used against scam and malware sites.
+    if (flags.has('document') && !allow) inc.push('main_frame');
+    const kind = allow ? 'allow' : standIn ? 'redirect' : 'block';
+    const makeAction = (type) => (type === 'redirect' ? { type, redirect: { extensionPath: '/noop/' + standIn } } : { type });
+    const strength = (type) => (important ? PRIORITY.important + (type === 'redirect' ? 1 : 0) : PRIORITY[type]);
     if (regex) {
       if (!isAscii(regex) || (flags.size && !inc.length)) return;
       cond.regexFilter = regex;
       if (inc.length) cond.resourceTypes = uniq(inc);
       else if (exc.length) cond.excludedResourceTypes = uniq([...exc, 'main_frame']);
-      rules.push({ priority: allow ? 2 : 1, action: { type: allow ? 'allow' : 'block' }, condition: cond });
+      rules.push({ priority: strength(kind), action: makeAction(kind), condition: cond });
       return;
     }
     pat = pat.startsWith('|') ? pat.replace(/\*+$/, '') : pat.replace(/^\*+|\*+$/g, '');
@@ -144,35 +213,37 @@ async function convertLists(texts, boost = 0) {
       if (flags.has('elemhide') || flags.has('document')) noHide.add(host);
       if (flags.has('generichide')) noGeneric.add(host);
     }
-    let type = allow ? 'allow' : 'block', priority = allow ? 2 : 1, types = inc, excluded = exc;
+    let type = kind, types = inc, excluded = exc;
     if (allow && flags.has('document')) {
-      type = 'allowAllRequests'; priority = 3; types = ['main_frame', 'sub_frame']; excluded = [];
+      type = 'allowAllRequests'; types = ['main_frame', 'sub_frame']; excluded = [];
       delete cond.domainType;
     } else if (flags.size && !inc.length) return;
     if (types.length) cond.resourceTypes = uniq(types);
     else if (excluded.length) cond.excludedResourceTypes = uniq([...excluded, 'main_frame']);
     if (host) {
-      const key = JSON.stringify([type, priority, Object.entries(cond).sort(([a], [b]) => (a < b ? -1 : 1))]);
+      if (cond.requestDomains) return;
+      const key = JSON.stringify([makeAction(type), strength(type), Object.entries(cond).sort(([a], [b]) => (a < b ? -1 : 1))]);
       add(merged, key, host);
       return;
     }
     if (!isAscii(pat) || pat.startsWith('||*') || pat.includes(' ')) return;
     if (/[^|]/.test(pat)) cond.urlFilter = pat;
     else if (!cond.initiatorDomains) return;
-    rules.push({ priority, action: { type }, condition: cond });
+    rules.push({ priority: strength(type), action: makeAction(type), condition: cond });
   }
 
-  for (const text of texts) {
+  for (const lines of sources) {
     const rules = [], merged = new Map();
-    for (const line of new Set(text.split(/\r?\n/).map((l) => l.trim()))) {
-      if (!line || line[0] === '!' || line[0] === '[' || /^#(\s|$)/.test(line)) continue;
+    for (const line of lines) {
+      if (!line || skipped.has(line) || line[0] === '!' || line[0] === '[' || /^#(\s|$)/.test(line)) continue;
       const m = SEPARATOR.exec(line);
+      if (m && line[0] === '/') continue; // rules for sites matched by a regular expression
       if (m && !/[/$|]/.test(line.slice(0, m.index))) cosmetic(line, m);
       else network(line.replace(HOSTS_LINE, '||$1^'), rules, merged);
     }
     for (const [key, hosts] of merged) {
-      const [type, priority, cond] = JSON.parse(key);
-      rules.push({ priority, action: { type }, condition: { ...Object.fromEntries(cond), requestDomains: uniq(hosts) } });
+      const [action, priority, cond] = JSON.parse(key);
+      rules.push({ priority, action, condition: { ...Object.fromEntries(cond), requestDomains: uniq(hosts) } });
     }
     all.push(...rules);
   }
@@ -209,20 +280,26 @@ async function dropBadRegex(rules) {
       isCaseSensitive: Boolean(r.condition.isUrlFilterCaseSensitive),
     }).then((x) => x.isSupported)
     : true)));
-  let left = 200; // per group
+  let left = 160; // per group
   return rules.filter((r, i) => checks[i] && (!r.condition.regexFilter || left-- > 0));
 }
 
 const MAX_LIST_SIZE = 15e6;
 
-// core lists are also protected from truncated files and provider stub pages.
-async function downloadList(url, core = true) {
+// The first list of a group is required. Smaller lists are split and renamed by their authors
+// from time to time: a missing one is skipped, so that it cannot hold back the others for good.
+const downloadGroup = (group) => Promise.all(LIST_URLS[group].map((url, i) => downloadList(url, true, i > 0)));
+
+// Core lists are also protected from truncated files and provider stub pages.
+async function downloadList(url, core = true, optional = false) {
   const r = await fetch(url, { cache: 'no-cache', credentials: 'omit' });
   const name = new URL(url).hostname;
+  if (optional && r.status === 404) return '';
   if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
   const text = await r.text();
-  if (/^\s*</.test(text) || text.length > MAX_LIST_SIZE || (core && (!text.startsWith('[Adblock') || text.length < 300000))) {
+  if (/^\s*</.test(text) || text.length > MAX_LIST_SIZE || (core && (!/^[[!]/.test(text) || text.length < (optional ? 10000 : 300000)))) {
     throw new Error(`${name}: unexpected content`);
   }
-  return text;
+  // Every domain of this list is also a target of pop-up tabs.
+  return url === POPUP_LIST ? text.replace(/^\|\|[^$\s]+\^$/gm, (rule) => `${rule}\n${rule}$popup`) : text;
 }

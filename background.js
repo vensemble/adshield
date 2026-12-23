@@ -1,13 +1,13 @@
 'use strict';
 importScripts('lists.js');
 
-const BASE = Object.keys(LIST_URLS); // built-in lists: ads, privacy, cookies
+const BASE = Object.keys(LIST_URLS); // built-in lists: ads, privacy, cookies, annoyances
 const GROUPS = [...BASE, 'subs', 'mine']; // plus subscribed lists and the user's own filters
 const STATIC_ONLY = ['strict', 'links']; // rulesets that never need downloading
 const DEFAULTS = {
   enabled: true,
   sites: [],
-  groups: { ads: true, privacy: true, cookies: true, strict: true, links: true },
+  groups: { ads: true, privacy: true, cookies: true, annoyances: true, strict: true, links: true },
 };
 const BADGE_COLOR = '#0f766e';
 const SITE_RULE = 1; // rule id for excluded sites; list rules start at 10
@@ -32,15 +32,16 @@ function serial(task) {
 // Data is stored in small pieces so that a page only reads what it needs:
 // core - shared data, index - selectors by token, popups - ad domains for new tabs,
 // spec_N - rules and exceptions (x) for individual sites.
-const LAYOUT = 4; // bump when the layout changes: the data is then rebuilt automatically
+const LAYOUT = 5; // bump when the layout changes: the data is then rebuilt automatically
 const SHARDS = 256;
 const SPEC_KEYS = Array.from({ length: SHARDS }, (_, i) => 'spec_' + i);
 
-function shardOf(key) {
+function hash(key) {
   let h = 0;
   for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
-  return SPEC_KEYS[(h >>> 0) % SHARDS];
+  return h >>> 0;
 }
+const shardOf = (key) => SPEC_KEYS[hash(key) % SHARDS];
 
 function pack(cosmetic) {
   const out = { core: { layout: LAYOUT, unhide: cosmetic.mine?.globalExcept ?? [] }, index: {}, popups: [] };
@@ -54,10 +55,13 @@ function pack(cosmetic) {
       partial: entries.filter(([t]) => t[0] === '~').map(([t, s]) => [t.slice(1), s]),
     };
     // One line per token: 'token' (is its own selector) or 'token\tselector\tselector'.
-    out.index[g] = entries.filter(([t]) => t[0] !== '~')
-      .map(([t, s]) => (s.length === 1 && s[0] === t ? t : [t, ...s.map((x) => x.replaceAll('\t', ' '))].join('\t')))
-      .join('\n');
-    out.popups.push(...popups);
+    const buckets = Array.from({ length: BUCKETS }, () => []);
+    for (const [t, s] of entries) {
+      if (t[0] === '~') continue;
+      buckets[hash(t) % BUCKETS].push(s.length === 1 && s[0] === t ? t : [t, ...s.map((x) => x.replaceAll('\t', ' '))].join('\t'));
+    }
+    out.index[g] = buckets.map((lines) => lines.join('\n'));
+    out.popups = out.popups.concat(popups); // may be too long for push(...)
     for (const [host, list] of Object.entries(specific)) site(host)[g] = list;
     for (const [host, list] of Object.entries(except)) (site(host).x ??= []).push(...list);
   }
@@ -103,17 +107,32 @@ function loadCore() {
   return corePromise;
 }
 
+// The index is large, but a page needs only a few of its lines: a bucket is parsed when it is first used.
+const BUCKETS = 128;
+class Index {
+  constructor(buckets) {
+    this.buckets = buckets;
+    this.maps = [];
+  }
+  get(token) {
+    const n = hash(token) % BUCKETS;
+    let map = this.maps[n];
+    if (!map) {
+      map = this.maps[n] = new Map();
+      for (const line of this.buckets[n].split('\n')) {
+        const i = line.indexOf('\t');
+        map.set(i < 0 ? line : line.slice(0, i), line);
+      }
+      this.buckets[n] = ''; // no longer needed
+    }
+    return map.get(token);
+  }
+}
+
 async function readIndex() {
   await loadCore(); // makes sure the data has been laid out
   const { index } = await chrome.storage.local.get('index');
-  return Object.fromEntries(GROUPS.map((g) => {
-    const map = new Map();
-    for (const line of index[g].split('\n')) {
-      const i = line.indexOf('\t');
-      map.set(i < 0 ? line : line.slice(0, i), line);
-    }
-    return [g, map];
-  }));
+  return Object.fromEntries(GROUPS.map((g) => [g, new Index(index[g])]));
 }
 function loadIndex() {
   indexPromise ??= readIndex().catch((e) => { indexPromise = undefined; throw e; });
@@ -384,7 +403,7 @@ async function compileCustom() {
   const active = subs.filter((s) => s.on);
   const texts = await chrome.storage.local.get(active.map((s) => subKey(s.url)));
   // Own filters get a higher priority, so they win over every list.
-  const mine = await convertLists([myFilters], 3);
+  const mine = await convertLists([myFilters], 6);
   const other = await convertLists(active.map((s) => texts[subKey(s.url)]).filter(Boolean));
 
   const before = await chrome.storage.local.get(['rules_mine', 'rules_subs']);
@@ -473,7 +492,7 @@ async function updateLists() {
   // Each group updates on its own: one unavailable server does not hold back the others.
   const { subs = [] } = await chrome.storage.local.get('subs');
   const [base, freshSubs] = await Promise.all([
-    Promise.allSettled(BASE.map((g) => Promise.all(LIST_URLS[g].map((url) => downloadList(url))))),
+    Promise.allSettled(BASE.map(downloadGroup)),
     Promise.all(subs.map((s) => (s.on ? downloadSub(s) : s))),
   ]);
   const errors = [];
@@ -481,10 +500,12 @@ async function updateLists() {
   for (const [i, g] of BASE.entries()) {
     try {
       if (base[i].status === 'rejected') throw base[i].reason;
-      const { rules, cosmetic } = await convertLists(base[i].value);
+      // The annoyances list repeats the whole cookie list, which has a switch of its own.
+      const skip = g === 'annoyances' ? base[BASE.indexOf('cookies')].value : [];
+      const { rules, cosmetic } = await convertLists(base[i].value, 0, skip);
       if (rules.length < 300) throw new Error(`unexpected number of rules: ${rules.length}`);
       Object.assign(update, { ['rules_' + g]: rules, ['cos_' + g]: cosmetic });
-      update.status[g] = { updated: Date.now(), rules: rules.length };
+      update.status[g] = { updated: Date.now(), rules: rules.length, from: LIST_URLS[g].join() };
     } catch (e) {
       errors.push(e);
       update.status[g] = { error: e.message };
@@ -514,7 +535,9 @@ function updateOnce() {
 
 async function updateIfDue() {
   const { lists = {} } = await chrome.storage.local.get('lists');
-  if (BASE.some((g) => lists[g]?.error || Date.now() - (lists[g]?.updated ?? 0) >= WEEK)) await updateOnce();
+  // An update of the extension may bring new sources: they are downloaded right away.
+  const due = (l) => !l || l.error || Date.now() - (l.updated ?? 0) >= WEEK;
+  if (BASE.some((g) => due(lists[g]) || lists[g].from !== LIST_URLS[g].join())) await updateOnce();
 }
 const tryUpdate = () => updateIfDue().catch((e) => console.warn('AdShield: lists not updated:', e));
 
@@ -533,7 +556,14 @@ chrome.runtime.onInstalled.addListener(() => {
     id: 'pick', title: 'Block element…', contexts: ['all'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
   }));
   serial(apply).then(tryUpdate, () => {});
+  startInOpenTabs().catch(() => {});
 });
+// Pages that were open before the installation or update are cleaned without a reload.
+async function startInOpenTabs() {
+  for (const tab of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'], discarded: false })) {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] }).catch(() => {});
+  }
+}
 chrome.runtime.onStartup.addListener(() => {
   // Rules and scripts persist between sessions, there is no need to apply them again.
   chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });

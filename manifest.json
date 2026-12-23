@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "AdShield — Ad Blocker",
   "short_name": "AdShield",
-  "version": "2.5.1",
-  "description": "Fast, private ad blocker: ads, trackers, cookie banners, pop-ups and link tracking. Built for Manifest V3.",
+  "version": "2.6.0",
+  "description": "Fast, private ad blocker: ads, trackers, cookie banners, annoyances, pop-ups and link tracking. Built for Manifest V3.",
   "homepage_url": "https://github.com/vensemble/adshield",
   "minimum_chrome_version": "120",
   "icons": {
@@ -88,6 +88,11 @@
         "path": "rules/cookies.json"
       },
       {
+        "id": "annoyances",
+        "enabled": true,
+        "path": "rules/annoyances.json"
+      },
+      {
         "id": "strict",
         "enabled": true,
         "path": "rules/strict.json"
@@ -98,5 +103,16 @@
         "path": "rules/links.json"
       }
     ]
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "noop/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "use_dynamic_url": true
+    }
+  ]
 }

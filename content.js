@@ -12,16 +12,23 @@
 
   const MAX_TOKENS = 20000;
   const COMMON_ATTRS = new Set(['id', 'class', 'href', 'src', 'style', 'title', 'alt', 'width', 'height', 'type', 'name', 'target', 'rel']);
-  const send = (tokens) => chrome.runtime.sendMessage({ type: 'hide', tokens }).catch(() => false);
-
   let observer;
-  // Do not wait for the answer: scan right away and stop if blocking is off here.
   let stopped = false;
-  send().then((active) => {
-    if (active) return;
+  function stop() {
     stopped = true;
     observer?.disconnect();
-  });
+  }
+  async function send(tokens) {
+    try {
+      return await chrome.runtime.sendMessage({ type: 'hide', tokens });
+    } catch {
+      // After an update this copy of the script loses its extension; the new version adds its own copy.
+      if (!chrome.runtime?.id) stop();
+      return false;
+    }
+  }
+  // Do not wait for the answer: scan right away and stop if blocking is off here.
+  send().then((active) => { if (!active) stop(); });
 
   const seen = new Set();
   const seenClassLists = new Set(); // identical class="..." values are parsed once

@@ -1,4 +1,6 @@
-/* Hides Shorts on YouTube. Added to its pages only while the switch in the dashboard is on. */
+/* Hides Shorts on YouTube. Added to its pages only while the switch in the dashboard is on.
+   The attribute is set when the switch is turned off while the page is open. */
+html:not([data-adshield-shorts]) :is(
 ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
 ytd-rich-shelf-renderer[is-shorts],
 ytd-reel-shelf-renderer,
@@ -13,6 +15,7 @@ yt-tab-shape[tab-title="Shorts"],
 ytm-reel-shelf-renderer,
 ytm-rich-section-renderer:has(a[href^="/shorts/"]),
 ytm-video-with-context-renderer:has(a[href^="/shorts/"]),
-ytm-pivot-bar-item-renderer:has(.pivot-shorts) {
+ytm-pivot-bar-item-renderer:has(.pivot-shorts)
+) {
   display: none !important;
 }

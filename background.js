@@ -462,7 +462,10 @@ async function apply() {
   // The same for scripts and styles that are added to pages of particular sites.
   const player = enabled && on('ads'), hideShorts = enabled && groups.shorts;
   const scriptStamp = JSON.stringify([version, player, hideShorts, sites]);
-  if ((await chrome.storage.local.get('scripts')).scripts !== scriptStamp) {
+  // The browser is asked as well: a script that got lost would otherwise never come back.
+  const wanted = [player && 'youtube', hideShorts && 'shorts'].filter(Boolean);
+  const present = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
+  if ((await chrome.storage.local.get('scripts')).scripts !== scriptStamp || !wanted.every((id) => present.includes(id))) {
     await chrome.storage.local.remove('scripts');
     await chrome.scripting.unregisterContentScripts();
     const scripts = [];
@@ -473,9 +476,28 @@ async function apply() {
     });
     if (scripts.length) await chrome.scripting.registerContentScripts(scripts);
     await chrome.storage.local.set({ scripts: scriptStamp });
+    await switchShorts(hideShorts, sites);
   }
   await chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: enabled });
   await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
+}
+
+// Registered styles reach only pages opened later, so YouTube tabs that are already open are switched here.
+// A registered style cannot be taken out of a page: the attribute turns it off instead (see shorts.css).
+async function switchShorts(hidden, sites) {
+  const tabs = await chrome.tabs.query({ url: '*://*.youtube.com/*', discarded: false });
+  await Promise.all(tabs.map(async (tab) => {
+    const target = { tabId: tab.id }, files = ['shorts.css'];
+    const hide = hidden && !isAllowed(hostOf(tab.url), sites);
+    try {
+      await chrome.scripting.executeScript({
+        target, injectImmediately: true, args: [!hide],
+        func: (show) => document.documentElement.toggleAttribute('data-adshield-shorts', show),
+      });
+      await chrome.scripting.removeCSS({ target, files }); // never two copies
+      if (hide) await chrome.scripting.insertCSS({ target, files });
+    } catch { /* the tab was closed or shows an error page */ }
+  }));
 }
 
 async function saveSettings(change) {
@@ -716,13 +738,14 @@ async function startInOpenTabs() {
     await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['content.js'] }).catch(() => {});
   }
 }
-// If the browser stopped the worker halfway through applying the rules, finish the job on its next start.
+// If the browser stopped the worker halfway through applying the settings, finish the job on its next start.
 setTimeout(() => serial(async () => {
-  if (!(await chrome.storage.local.get('applied')).applied) await apply();
+  const { applied, scripts } = await chrome.storage.local.get(['applied', 'scripts']);
+  if (!applied || !scripts) await apply();
 }).catch(() => {}), 5000);
 chrome.runtime.onStartup.addListener(() => {
-  // Rules and scripts persist between sessions, there is no need to apply them again.
-  chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
+  // Rules and scripts persist between sessions: this only checks them and restores what is missing.
+  serial(apply).catch(() => {});
   schedule();
   resumeIfDue().catch(() => {});
 });

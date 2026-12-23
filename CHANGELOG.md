@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.3
+
+- **Hide YouTube Shorts** now works at once in YouTube tabs that are already open. Before, Shorts stayed there until the page was reloaded, although the switch was on
+- Turning the switch off, pausing protection or excluding YouTube brings Shorts back without a reload
+- An open dashboard follows changes made in the menu
+- When the browser starts, AdShield checks that its YouTube scripts and styles are in place and restores what is missing
+
 ## 3.0.2
 
 ### New

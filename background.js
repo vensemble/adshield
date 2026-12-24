@@ -725,6 +725,10 @@ async function importBackup(data) {
     await chrome.storage.local.set({ subs, myFilters: String(data.myFilters ?? '').slice(0, 1e6) });
     await compileCustom(['mine', 'subs']);
   });
+  if (Object.hasOwn(LANGS, data.lang)) { // backups of earlier versions have no language
+    await chrome.storage.local.set({ lang: data.lang });
+    await addMenu();
+  }
   await updateOnce();
 }
 

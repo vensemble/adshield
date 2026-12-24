@@ -115,7 +115,14 @@ def api(path, data=None):
                 raise
             # GitHub allows 30 searches a minute (10 without a token) and says when to go on.
             now = parsedate_to_datetime(e.headers['date']).timestamp()  # the clock of this computer may be wrong
-            wait = float(e.headers.get('retry-after') or float(e.headers.get('x-ratelimit-reset') or now) - now) if limited else 5
+            if not limited:
+                wait = 5
+            elif e.headers.get('retry-after'):
+                wait = float(e.headers['retry-after'])
+            elif e.headers.get('x-ratelimit-remaining') == '0':
+                wait = float(e.headers.get('x-ratelimit-reset') or now + 60) - now
+            else:
+                wait = 60  # no time given: GitHub asks to wait at least a minute
             if wait > 120:
                 raise
             time.sleep(max(2, wait + 2))
@@ -152,28 +159,30 @@ def is_ad_name(name):
 
 
 def by_signature():
-    """Search in the code itself. It needs a token, and GitHub does not index every repository."""
+    """Search in the code itself: (repositories, problem). It needs a token, and GitHub does not index every repository."""
     found = []
     for words in SIGNATURES if TOKEN else []:
         try:
             found += [i['repository'] for i in api('/search/code?per_page=100&q=' + urllib.parse.quote(words))['items']]
         except urllib.error.HTTPError as e:
-            print(f'Code search is not available: HTTP {e.code}', file=sys.stderr)
-            break
-    return found
+            limits = {k: v for k, v in e.headers.items() if k.lower().startswith(('x-ratelimit', 'retry-after'))}
+            print(f'Code search is not available: HTTP {e.code} {limits} {e.read()[:300]}', file=sys.stderr)
+            return found, f'HTTP {e.code}'
+    return found, '' if TOKEN else 'no token'
 
 
 def candidates():
     query = urllib.parse.quote('adshield in:name fork:true')
     found = every_page(f'/search/repositories?q={query}&sort=updated', lambda page: page['items'])
     found += every_page(f'/repos/{REPO}/forks')
-    found += by_signature()
+    by_code, problem = by_signature()
+    found += by_code
     now = datetime.now(timezone.utc) + timedelta(minutes=5)
     for wide in WIDE:
         changed = recent(wide, now - timedelta(days=DAYS), now)
         found += [r for r in changed if is_ad_name(r['name'])] if wide.startswith('ad OR') else changed
     owner = REPO.split('/')[0].lower()
-    return list({r['full_name']: r for r in found if r['owner']['login'].lower() != owner}.values())
+    return list({r['full_name']: r for r in found if r['owner']['login'].lower() != owner}.values()), problem
 
 
 def download(name):
@@ -254,7 +263,7 @@ def main():
     texts = own_versions()
     versions = {v: {n: pieces(t) for n, t in files.items()} for v, files in texts.items()}
     marks = set().union(*(marks_of(files) for files in texts.values()))
-    repos = candidates()
+    repos, no_code_search = candidates()
     with ThreadPoolExecutor(12) as pool:
         results = sorted(pool.map(lambda r: check(r, versions, marks), repos), key=lambda r: -r['percent'])
     copies = [r for r in results if r['percent'] >= THRESHOLD]
@@ -271,7 +280,7 @@ def main():
 
 {pie('How much of our code was found', groups, (DARK, GREEN, RED, GREY)) if results else ''}### 🔎 Similar repositories
 {table}
-### 📬 New issues
+{f'> [!WARNING]{chr(10)}> The search in the code did not work this time ({no_code_search}). Renamed copies are found only if they were changed recently.{chr(10)}{chr(10)}' if no_code_search else ''}### 📬 New issues
 {''.join(f'- {url}' + chr(10) for url in opened) or 'None.' + chr(10)}
 {details(f'Not checked: {len(failed)}', ''.join(f"- {r['name']}: {r['problem']}" + chr(10) for r in failed[:30]) + (f'- and {len(failed) - 30} more' if len(failed) > 30 else '')) if failed else ''}{details('How this works', f'The wide search covered the last {DAYS:g} days. A copy is not a violation by itself: see [docs/copy-check.md](https://github.com/{REPO}/blob/main/docs/copy-check.md).')}""")
     # A check that could not look at most of the repositories proves nothing.

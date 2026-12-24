@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
 const DEFAULTS = { enabled: true, sites: [], groups: {}, pausedUntil: 0 };
 const PAUSE_MINUTES = 30;

@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 // Interface translations. $1 is replaced with a number or a date.
 // Flags are drawn as SVG because Windows does not display flag emoji.
 // "var" is intentional: the element picker may load this file into a page more than once.

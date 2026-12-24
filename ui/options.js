@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
 const SECTIONS = ['overview', 'protection', 'lists', 'settings'];
 
@@ -105,9 +107,10 @@ function fillRows(box, items) {
 // The bundled files are large: they are counted once per version, and only those in use.
 async function countRules() {
   const { version } = chrome.runtime.getManifest();
-  const [rulesets, { listRules, bundled }] = await Promise.all([
+  const [enabled, { listRules, bundled }] = await Promise.all([
     chrome.declarativeNetRequest.getEnabledRulesets(), chrome.storage.local.get({ listRules: 0, bundled: {} }),
   ]);
+  const rulesets = enabled.filter((r) => r !== 'off'); // blocks nothing: it is the switch of the whole protection
   const known = bundled.version === version ? bundled : { version };
   const missing = rulesets.filter((r) => !(r in known));
   for (const r of missing) known[r] = (await fetch(`../rules/${r}.json`).then((x) => x.json())).length;

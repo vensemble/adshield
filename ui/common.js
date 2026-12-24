@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
 // Shared by the menu and the dashboard: language, icons, numbers and messages to the service worker.
 const $ = (id) => document.getElementById(id);

@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 // Element picker: point at anything on the page, click it, and it stays hidden on this site.
 (async () => {
   if (globalThis.adshieldClosePicker) { globalThis.adshieldClosePicker(); return; }

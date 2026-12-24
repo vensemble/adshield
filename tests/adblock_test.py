@@ -8,13 +8,14 @@ To run it locally:
     playwright install chromium
     python tests/adblock_test.py
 """
-import os
 import re
 import sys
 import tempfile
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
+
+from report import DARK, GREEN, GREY, RED, badge, details, header, meter, pie, publish
 
 ROOT = Path(__file__).resolve().parent.parent
 URL = 'https://adblock.turtlecute.org/'
@@ -71,24 +72,19 @@ def main():
     version = re.search(r'"version": "([\d.]+)"', (ROOT / 'manifest.json').read_text('utf-8'))[1]
     ok = with_ext['score'] >= MIN_SCORE
     failed = ''.join(f'- `{f}`\n' for f in with_ext['failed']) or 'Nothing, everything was blocked.\n'
-    report = f"""# {'✅' if ok else '❌'} AdShield {version}: {with_ext['score']}% blocked
+    publish(header('report-blocking', f"{with_ext['score']}% of the test ads are blocked", ok) + f"""{badge('AdShield', version)} {badge('blocked', f"{with_ext['blocked']} of {with_ext['total']}", GREEN if ok else RED)} {badge('lists', with_ext['lists'].split(',')[0].split(' (')[0], GREY)}
 
-| | Without AdShield | With AdShield |
+| | Blocked | |
 |---|---|---|
-| 🛡️ Blocked | {without['blocked']} of {without['total']} ({without['score']}%) | **{with_ext['blocked']} of {with_ext['total']} ({with_ext['score']}%)** |
-| 🚪 Let through | {without['open']} | {with_ext['open']} |
+| 🛡️ **With AdShield** | **{with_ext['blocked']} of {with_ext['total']}** | {meter(with_ext['score'])} |
+| 🚪 Without AdShield | {without['blocked']} of {without['total']} | {meter(without['score'])} |
 
-**Test site:** {URL}
-**Filter lists:** {with_ext['lists']}
-
-### Not blocked by AdShield
+{pie('Test requests with AdShield', {'Blocked': with_ext['blocked'], 'Let through': with_ext['open']}, (DARK, RED))}### 🔎 Not blocked
 {failed}
-Screenshots are below, in the Artifacts section.
-"""
-    print(report)
-    if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
-        with open(summary, 'a', encoding='utf-8') as f:
-            f.write(report)
+{details('How this was measured', f"""{URL} is opened twice in a real Chromium, without and with the extension. So the difference is made by AdShield and not by the network of the test.
+
+Filter lists: {with_ext['lists']}. The test fails below {MIN_SCORE}%.""")}📸 Screenshots of both runs are below, in the **Artifacts** section.
+""")
     sys.exit(0 if ok else 1)
 
 

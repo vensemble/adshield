@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 os.environ['PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS'] = '1'  # shows the requests of the service worker
 from playwright.sync_api import sync_playwright
 
+from report import DARK, GREEN, GREY, RED, badge, details, header, pie, publish
+
 ROOT = Path(__file__).resolve().parent.parent
 LIST_HOSTS = {'easylist.to', 'secure.fanboy.co.nz', 'raw.githubusercontent.com'}
 SITE = 'private-site-4711.example'
@@ -89,23 +91,23 @@ def main():
     problems += [f'saved on the device: {word}' for word in (SITE, SECRET) if word in stored]
 
     downloads = sorted({url for _, url, _, _ in outside})
-    report = f"""# {'❌' if problems else '✅'} Privacy audit
+    leaked = SITE in stored or SECRET in stored
+    mark = lambda bad: '❌' if bad else '✅'
+    foreign = set(hosts) - LIST_HOSTS
+    title = f"{len(problems)} problem{'s' if len(problems) > 1 else ''} found" if problems else 'Nothing about you leaves the browser'
+    per_host = {h: sum(urlsplit(url).hostname == h for _, url, _, _ in outside) for h in hosts}
+    publish(header('report-privacy', title, not problems) + f"""{badge('requests', f'{len(outside)} recorded')} {badge('unknown hosts', len(foreign), RED if foreign else GREEN)} {badge('problems', len(problems), RED if problems else GREEN)}
 
-| Check | Result |
-|---|---|
-| 🌐 Requests made by the extension | {len(outside)}, all recorded |
-| 📥 Hosts contacted | {', '.join(f'`{h}`' for h in hosts)} |
-| 💾 Visited address or typed text in the saved data | {'found' if SITE in stored or SECRET in stored else 'not found'} ({len(stored):,} characters searched) |
-| 📜 Code files searched for hidden sending, remote code and synced storage | {files} |
+| | Check | Result |
+|:---:|---|---|
+| {mark(foreign)} | 📡 Requests go only to the hosts of the filter lists | {', '.join(f'`{h}`' for h in hosts)} |
+| {mark(leaked)} | 💾 Visited address and typed text are not saved | {'found' if leaked else 'not found'} in {len(stored):,} characters |
+| {mark(check_code()[1])} | 📜 No hidden sending, remote code or synced storage | {files} code files searched |
+| {mark(not hidden)} | 🛡️ The extension was working during the check | {'the ad was hidden' if hidden else 'the ad was visible'} |
 
-### Everything that was downloaded
-{''.join(f'- {u}' + chr(10) for u in downloads)}
-### Problems
-{''.join(f'- {x}' + chr(10) for x in problems) or 'None.' + chr(10)}"""
-    print(report)
-    if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
-        with open(summary, 'a', encoding='utf-8') as f:
-            f.write(report)
+{pie('Downloads by host', per_host, (DARK, GREEN, GREY, '14a392', '98aaa6')) if per_host else ''}### 🔎 Problems
+{''.join(f'- {x}' + chr(10) for x in problems) or 'None.' + chr(10)}
+{details(f'All {len(downloads)} downloaded addresses', ''.join(f'- {u}' + chr(10) for u in downloads))}""")
     sys.exit(1 if problems else 0)
 
 

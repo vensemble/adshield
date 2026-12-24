@@ -1,20 +1,22 @@
 <div align="center">
 
-<img src="docs/banner.png" alt="AdShield: a fast, private ad blocker for Chromium browsers" width="100%">
+<img src="docs/banner.webp" alt="AdShield: a fast, private ad blocker for Chromium browsers" width="100%">
 
 <br><br>
 
 [![Release](https://img.shields.io/github/v/release/vensemble/adshield?style=for-the-badge&label=release&color=0f766e)](https://github.com/vensemble/adshield/releases/latest)
 [![Blocking test](https://img.shields.io/github/actions/workflow/status/vensemble/adshield/adblock-test.yml?branch=main&style=for-the-badge&label=blocking%20test)](https://github.com/vensemble/adshield/actions/workflows/adblock-test.yml)
 [![Privacy audit](https://img.shields.io/github/actions/workflow/status/vensemble/adshield/privacy-audit.yml?branch=main&style=for-the-badge&label=privacy%20audit)](https://github.com/vensemble/adshield/actions/workflows/privacy-audit.yml)
+[![Copy check](https://img.shields.io/github/actions/workflow/status/vensemble/adshield/copy-check.yml?branch=main&style=for-the-badge&label=copy%20check)](https://github.com/vensemble/adshield/actions/workflows/copy-check.yml)
 <br>
+![Price: free forever](https://img.shields.io/badge/price-free%20forever-2dbfae?style=for-the-badge)
 ![Chrome Web Store: coming soon](https://img.shields.io/badge/Chrome%20Web%20Store-coming%20soon-2dbfae?style=for-the-badge&logo=googlechrome&logoColor=white)
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-0f766e?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-GPL--3.0-2dbfae?style=for-the-badge)](LICENSE)
 
 ### Pages without ads, trackers and cookie pop-ups. No account, no telemetry.
 
-**[🚀 Install](#-install)** · **[✨ Features](#-features)** · **[⚙️ How it works](#️-how-it-works)** · **[🔒 Privacy](#-private-and-you-can-check-it)** · **[📖 Open sources](#-built-on-open-sources)** · **[📊 Benchmarks](#-benchmarks)** · **[❓ FAQ](#-faq)**
+**[🚀 Install](#-install)** · **[✨ Features](#-features)** · **[⚙️ How it works](#️-how-it-works)** · **[🔒 Privacy](#-private-and-you-can-check-it)** · **[📖 Open sources](#-built-on-open-sources)** · **[📊 Benchmarks](#-benchmarks)** · **[💚 Free forever](#-free-forever)** · **[🍴 Forks](#-forks-are-welcome-repacked-copies-are-not)** · **[🔍 For reviewers](#-for-reviewers-and-moderators)** · **[❓ FAQ](#-faq)**
 
 </div>
 
@@ -30,6 +32,24 @@
 
 > [!TIP]
 > No need to wait: you can [install AdShield from GitHub](#-install) today in about a minute.
+
+## 💚 Free forever
+
+<img src="docs/free-forever.webp" alt="AdShield costs nothing, today and always: no subscription, no premium version, no trial, no paid features. If someone asks you to pay for it, do not send money and report it" width="100%">
+
+**AdShield is absolutely free, and it always will be.** There is no premium version, no subscription, no trial that runs out and no feature behind a payment. Every user gets everything.
+
+If you want to thank the author, the most you will ever find here is a link for a voluntary donation, on Buy Me a Coffee or a similar service. A donation unlocks nothing, because nothing is locked.
+
+> [!CAUTION]
+> **Did someone ask you to pay for AdShield?** That offer does not come from this project.
+> 1. Do not send money and do not enter your card details.
+> 2. Report the page or the extension where you found it, for example with **Report abuse** in the extension store.
+> 3. Tell us in an [issue](https://github.com/vensemble/adshield/issues), so that we can warn others.
+>
+> The only official place to get AdShield today is [this repository](https://github.com/vensemble/adshield/releases/latest).
+
+AdShield will stay free and keep watch over your safety on the web. **Thank you for your support!** 💚
 
 ## ✨ Features
 
@@ -64,7 +84,7 @@ AdShield knows which link you really clicked. Everything a page opens beside it 
 
 ## 🎯 Hide anything with two clicks
 
-<img src="docs/picker-demo.png" alt="Animation: picking a newsletter box and hiding it" width="100%">
+<img src="docs/picker-demo.webp" alt="Animation: picking a newsletter box and hiding it" width="100%">
 
 Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **Block element**. Click what bothers you, adjust the selection with *Wider* and *Narrower*, and press **Hide it**. It stays hidden on every visit.
 
@@ -72,7 +92,7 @@ Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **
 
 <table>
 <tr>
-<td width="38%"><img src="docs/menu-demo.png" alt="Animation: turning protection off and on in the menu" width="100%"></td>
+<td width="38%"><img src="docs/menu-demo.webp" alt="Animation: turning protection off and on in the menu" width="100%"></td>
 <td width="62%">
 
 **One tap for everything.** The shield turns protection on and off, and six tiles switch ads, trackers, cookie banners, annoyances, clean links and strict mode.
@@ -87,7 +107,7 @@ Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **
 </tr>
 </table>
 
-<img src="docs/menu.png" alt="AdShield menu in light and dark themes and the language list" width="100%">
+<img src="docs/menu.webp" alt="AdShield menu in light and dark themes and the language list" width="100%">
 
 ## 📊 A calm dashboard
 
@@ -105,7 +125,7 @@ Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **
 
 **The same page without and with AdShield**
 
-<img src="docs/before-after.png" alt="The same page without and with AdShield" width="100%">
+<img src="docs/before-after.webp" alt="The same page without and with AdShield" width="100%">
 
 </details>
 
@@ -232,13 +252,13 @@ flowchart LR
 | `noop/` | Empty stand-ins for ad scripts |
 | `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded |
 | `rules/` | Rules of Strict mode and Clean links, and the switch that turns protection off |
-| `tests/` | Automated blocking test and privacy audit |
+| `tests/` | Automated blocking test, privacy audit and [copy check](docs/copy-check.md) |
 
 </details>
 
 ## 🔒 Private, and you can check it
 
-<img src="docs/privacy.png" alt="What stays on your device, which hosts are contacted and what does not exist: accounts, analytics, servers, saved history" width="100%">
+<img src="docs/privacy.webp" alt="What stays on your device, which hosts are contacted and what does not exist: accounts, analytics, servers, saved history" width="100%">
 
 AdShield does not collect your data and does not send it to anyone. You do not have to take our word for it:
 
@@ -319,6 +339,25 @@ flowchart LR
 
 **No third-party libraries.** The extension is plain JavaScript on top of the browser's own functions, so no outside package can bring in unwanted code. [Playwright](https://playwright.dev) is used only for the tests.
 
+## 🔍 For reviewers and moderators
+
+<img src="docs/open-sources.webp" alt="Where every part of AdShield comes from: public filter lists, our own code and functions of the browser" width="100%">
+
+This section is for the people who review extensions and repositories at GitHub, in extension stores and elsewhere. **AdShield is not a repackaged copy of another extension.** It uses the filter lists of open communities in the way their licenses allow, names every author, and publishes its own code under the same kind of license.
+
+| Question | Answer | Where to check |
+|---|---|---|
+| 📋 **Whose filter lists are these?** | They belong to their authors: EasyList, uBlock Origin, Fanboy and HaGeZi. All of them are published under open licenses that allow this use | [Sources and licenses](#-built-on-open-sources) |
+| 🧑‍💻 **Whose code is this?** | The program is written for AdShield and has no third-party libraries | [`background.js`](background.js), [`lists.js`](lists.js), [`content.js`](content.js) |
+| 🧩 **What comes from uBlock Origin?** | Filters, and the rules for single sites made from them. The code that runs these rules is in one file and uses the same function names, so that the filters work | [`scriptlets/run.js`](scriptlets/run.js) and the first line of each numbered file |
+| ⚖️ **Is the license kept?** | Yes. AdShield is under GPL-3.0, its complete source code is public, and the notices are included in every release | [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) |
+| 📦 **Is there hidden code?** | No. Nothing is minified or loaded from the internet, and there is no build step: the files in a release are the ones you see here | [Privacy](#-private-and-you-can-check-it) |
+| 🔑 **Why these permissions?** | Each one is explained | [PRIVACY.md](PRIVACY.md#permissions) |
+| 💰 **How does it earn money?** | It does not. No payments, no ads, no paid exceptions, no sale of data | [Free forever](#-free-forever) |
+
+> [!NOTE]
+> Are you the author of a list or a project used here, and is something credited wrongly or missing? Please open an [issue](https://github.com/vensemble/adshield/issues). We will correct it.
+
 ## 📊 Benchmarks
 
 | Check | Result |
@@ -339,9 +378,17 @@ flowchart LR
 
 ### 🤖 Check it yourself
 
+<img src="docs/report-blocking.webp" alt="Header of the blocking test report" width="100%">
+
 A GitHub robot opens [adblock.turtlecute.org](https://adblock.turtlecute.org/) in a real Chromium **without** and **with** AdShield, every week and after every code change. Open the [Actions tab](https://github.com/vensemble/adshield/actions/workflows/adblock-test.yml) to see the latest report. To run it yourself, fork the repository and choose **Actions → Blocking test → Run workflow**.
 
 ## ❓ FAQ
+
+<details>
+<summary>💰 <b>Is it really free? Will I have to pay later?</b></summary>
+<br>
+Yes, it is free, and no, you will not. See <a href="#-free-forever">Free forever</a>.
+</details>
 
 <details>
 <summary>🔧 <b>A site looks broken. What should I do?</b></summary>
@@ -378,6 +425,44 @@ No blocker can. Ads that are part of the video itself, such as Twitch ads or spo
 <br>
 To hide ads on any page you open. The code is open, and AdShield does not send page contents anywhere.
 </details>
+
+## 🍴 Forks are welcome, repacked copies are not
+
+<img src="docs/forks-welcome.webp" alt="Always welcome: fork, improve, share back. Please do not: download, repack, upload as yours" width="100%">
+
+**I am glad when others change AdShield.** Fix a bug, add a feature, translate it, or build something of your own on top of it. That is what open source is for.
+
+I only ask for one thing: **please do not just download AdShield, pack it again and upload it as your own work.** Such a copy adds nothing new. It stops getting updates, so its users lose protection without knowing it. And nobody can tell whether something harmful was added on the way.
+
+| 💚 Always welcome | 🙏 Please do not |
+|---|---|
+| Send a pull request, an idea or a translation | Upload the same extension under another author |
+| Publish a fork with your own changes, name and icon | Use the name AdShield or its icon for your version |
+| Say what you changed and link to this project | Remove the license, the notices or the authors |
+| Share the source code of your version | Ask people to pay for something that is free here |
+
+### Why there is a copy check
+
+People trust an ad blocker with every page they open, so it matters where it comes from. A GitHub robot therefore [compares public repositories](https://github.com/vensemble/adshield/actions/workflows/copy-check.yml) with AdShield every day:
+
+```mermaid
+flowchart LR
+    A[🔎 Find ad blockers<br>and extensions] --> B[🧬 Compare<br>the code]
+    B --> Q(90% or more<br>is ours?)
+    Q -->|no| K([✅ Nothing happens])
+    Q -->|yes| I[📬 Issue for<br>the author]
+    I --> H([👤 A person looks at it])
+    classDef work fill:#0f766e,stroke:#0b4f49,color:#ffffff
+    classDef ask fill:#d6f1ec,stroke:#0f766e,color:#10201e
+    classDef good fill:#2dbfae,stroke:#0f766e,color:#06211d
+    class A,B,I work
+    class Q ask
+    class K,H good
+```
+
+The robot only points out similar code. It accuses nobody and removes nothing, and an honest fork has nothing to fear. What it compares and what it cannot find is described in [docs/copy-check.md](docs/copy-check.md).
+
+<sub>This is a request and not an extra condition. Your rights and duties are set by the [license](LICENSE), [NOTICE.md](NOTICE.md) and [TRADEMARKS.md](TRADEMARKS.md).</sub>
 
 ## 🤝 Contributing
 

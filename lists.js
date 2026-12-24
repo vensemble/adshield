@@ -72,6 +72,8 @@ function puny(d) {
   if (isAscii(d)) return d;
   try { return new URL('http://' + d).hostname; } catch { return ''; }
 }
+// The same text for rules that differ only in their domains.
+const ruleKey = (action, priority, cond) => JSON.stringify([action, priority, Object.entries(cond).sort(([a], [b]) => (a < b ? -1 : 1))]);
 const uniq = (a) => [...new Set(a)].sort();
 const add = (map, key, value) => {
   if (!map.has(key)) map.set(key, new Set());
@@ -101,6 +103,9 @@ function selectorToken(sel) {
   }
   return '';
 }
+
+// Older ways to write the same selector.
+const modern = (sel) => sel.trim().replaceAll(':-abp-has(', ':has(').replaceAll(':-abp-contains(', ':has-text(').replace(/:remove\(\)$/, '');
 
 // Index of the bracket that closes the one before "from", or -1.
 function closing(text, from) {
@@ -204,7 +209,7 @@ async function convertLists(texts, boost = 0, skip = []) {
   // Both functions return true if the line will have an effect.
   function cosmetic(line, m) {
     if (m[0] === '#$#' || m[0] === '#%#') return;
-    const text = line.slice(m.index + m[0].length).trim().replaceAll(':-abp-has(', ':has(').replaceAll(':-abp-contains(', ':has-text(').replace(/:remove\(\)$/, '');
+    const text = modern(line.slice(m.index + m[0].length));
     if (!text || /^(?:\+js|\^|script:)/.test(text) || (/[{}]|\/\*/.test(text) && !PROCEDURAL.test(text))) return;
     const sel = compileSelector(text);
     if (!sel) return;
@@ -306,7 +311,7 @@ async function convertLists(texts, boost = 0, skip = []) {
     else if (excluded.length) cond.excludedResourceTypes = uniq([...excluded, 'main_frame']);
     if (host) {
       if (cond.requestDomains) return;
-      const key = JSON.stringify([makeAction(type), strength(type), Object.entries(cond).sort(([a], [b]) => (a < b ? -1 : 1))]);
+      const key = ruleKey(makeAction(type), strength(type), cond);
       add(merged, key, host);
       return true;
     }
@@ -383,7 +388,7 @@ async function compactRules(rules) {
   for (const rule of rules) {
     const { requestDomains, ...cond } = rule.condition;
     if (!requestDomains) { single.push(rule); continue; }
-    const key = JSON.stringify([rule.action, rule.priority, Object.entries(cond).sort(([a], [b]) => (a < b ? -1 : 1))]);
+    const key = ruleKey(rule.action, rule.priority, cond);
     if (!merged.has(key)) merged.set(key, { rule, cond, hosts: new Set() });
     for (const d of requestDomains) merged.get(key).hosts.add(d);
     await breathe();

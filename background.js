@@ -50,6 +50,13 @@ function hash(key) {
 }
 const shardOf = (key) => SPEC_KEYS[hash(key) % SHARDS];
 
+// The index has one line per token: 'token' (is its own selector) or 'token\tselector\tselector'.
+const writeLine = (t, s) => (s.length === 1 && s[0] === t ? t : [t, ...s.map((x) => x.replaceAll('\t', ' '))].join('\t'));
+const readLine = (line) => {
+  const [t, ...s] = line.split('\t');
+  return [t, s.length ? s : [t]];
+};
+
 // Writes the data of the given groups into out.
 function pack(cosmetic, out, groups) {
   const site = (host) => (out[shardOf(host)][host] ??= {});
@@ -61,11 +68,10 @@ function pack(cosmetic, out, groups) {
       always, noHide, noGeneric,
       partial: entries.filter(([t]) => t[0] === '~').map(([t, s]) => [t.slice(1), s]),
     };
-    // One line per token: 'token' (is its own selector) or 'token\tselector\tselector'.
     const buckets = Array.from({ length: BUCKETS }, () => []);
     for (const [t, s] of entries) {
       if (t[0] === '~') continue;
-      buckets[hash(t) % BUCKETS].push(s.length === 1 && s[0] === t ? t : [t, ...s.map((x) => x.replaceAll('\t', ' '))].join('\t'));
+      buckets[hash(t) % BUCKETS].push(writeLine(t, s));
     }
     out['index_' + g] = buckets.map((lines) => lines.join('\n'));
     out['popups_' + g] = popups.length ? `\n${popups.join('\n')}\n` : ''; // one text: no time is spent on building a set
@@ -90,11 +96,29 @@ async function readPacked(name) {
 }
 // Most domains belong to several large lists, so they are kept once in domains.json.gz, sorted by who needs them:
 // a - blocked by "ads", p - blocked by "privacy", u - pop-up tabs. "ap" is needed by the first two.
+// They are grouped by their last part. A capital letter starts a name and tells how much of the previous one
+// it repeats (A - nothing, B - one letter): "AadsDhop" stands for "ads" and "adshop".
+function unfoldNames(text) {
+  let last = '';
+  return text.split(/(?=[A-Z])/).map((x) => (last = last.slice(0, x.charCodeAt(0) - 65) + x.slice(1)));
+}
+// Sites with the same selectors share one entry: { 'selector\nselector': 'site site' }.
+const unfoldSites = (map) => Object.fromEntries(Object.entries(map).flatMap(([text, hosts]) => {
+  const list = text.split('\n');
+  return hosts.split(' ').map((h) => [h, list]);
+}));
 async function readBundled(name) {
   const [data, domains] = await Promise.all([readPacked(name), readPacked('domains')]);
-  const pick = (user) => Object.entries(domains).flatMap(([users, text]) => (users.includes(user) ? text.split('\n') : []));
-  if (name === 'cosmetic') data.ads.popups = pick('u');
-  else for (const { condition: c } of data) if (typeof c.requestDomains === 'string') c.requestDomains = pick(c.requestDomains);
+  const pick = (user) => Object.entries(domains).flatMap(([users, ends]) => (users.includes(user)
+    ? Object.entries(ends).flatMap(([end, text]) => unfoldNames(text).map((n) => `${n}.${end}`)) : []));
+  if (name === 'cosmetic') {
+    for (const c of Object.values(data)) {
+      c.index = Object.fromEntries(c.index.split('\n').filter(Boolean).map(readLine));
+      c.specific = unfoldSites(c.specific);
+      c.except = unfoldSites(c.except);
+    }
+    data.ads.popups = pick('u');
+  } else for (const { condition: c } of data) if (typeof c.requestDomains === 'string') c.requestDomains = pick(c.requestDomains);
   return data;
 }
 
@@ -323,8 +347,7 @@ async function selectorsFor(host, groups, tokens) {
     for (const g of active) {
       for (const t of wanted) {
         const line = index[g].get(t);
-        if (line === t) found.add(t);
-        else if (line) addAll(line.split('\t').slice(1));
+        if (line) addAll(readLine(line)[1]);
       }
       for (const [part, list] of core[g].partial) if (names.includes(part)) addAll(list);
     }
@@ -404,9 +427,9 @@ async function replaceListRules(rules) {
   }
 }
 
+const except = (sites) => sites.length > 0 && { excludeMatches: sites.map(sitePattern) };
 const pageScript = (id, matches, js, sites, persistAcrossSessions = true) => ({
-  id, matches, js,
-  ...(sites.length && { excludeMatches: sites.map(sitePattern) }),
+  id, matches, js, ...except(sites),
   world: 'MAIN', runAt: 'document_start', allFrames: true, persistAcrossSessions,
 });
 
@@ -530,8 +553,7 @@ async function apply() {
     const scripts = [];
     if (player) scripts.push({ ...pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], ['youtube.js'], sites), css: ['youtube.css'] });
     if (hideShorts) scripts.push({
-      id: 'shorts', matches: ['*://*.youtube.com/*'], css: ['shorts.css'], runAt: 'document_start',
-      ...(sites.length && { excludeMatches: sites.map(sitePattern) }),
+      id: 'shorts', matches: ['*://*.youtube.com/*'], css: ['shorts.css'], runAt: 'document_start', ...except(sites),
     });
     if (scripts.length) await chrome.scripting.registerContentScripts(scripts);
     await chrome.storage.local.set({ scripts: scriptStamp });

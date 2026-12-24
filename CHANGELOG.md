@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.3.1
+
+- **Smaller download.** The built-in lists are stored more compactly: the zip is a tenth smaller, with exactly the same rules
+- **Less work on YouTube.** Rules for the same browser function now share one wrapper, and only scripts are looked up in new parts of the page. Calls of these functions take about half as long as before
+- **Copy check.** A GitHub robot looks for copies of AdShield every day and reports them as issues. See [docs/copy-check.md](docs/copy-check.md)
+- **New reports.** All checks in the Actions tab have badges, charts and an animated header
+- **README:** AdShield is free forever, what is welcome in forks, and answers for reviewers
+- **Lighter README.** Large pictures and two animations are now WebP without any loss of quality: 3.9 MB less to load
+
 ## 3.3.0
 
 - **YouTube videos start at once.** The player now asks for videos without ads, so YouTube has nothing to wait for. Before, the ads were removed from the answer, and YouTube held the video back. YouTube Premium is left as it is

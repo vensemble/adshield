@@ -127,8 +127,7 @@ const validCss = (selector) => {
 function validSelector(line) {
   const m = SEPARATOR.exec(line);
   if (!m || /[/$|]/.test(line.slice(0, m.index))) return true; // not a hiding rule
-  const selector = compileSelector(line.slice(m.index + m[0].length).trim()
-    .replaceAll(':-abp-has(', ':has(').replaceAll(':-abp-contains(', ':has-text(').replace(/:remove\(\)$/, ''));
+  const selector = compileSelector(modern(line.slice(m.index + m[0].length)));
   if (selector[0] !== '{') return validCss(selector.replace(/\{[^{}]*\}$/, ''));
   return JSON.parse(selector).steps.every(([name, value]) => (name !== 'css' && name !== 'is')
     || validCss(/^\s*[>+~]/.test(value) ? `:scope ${value}` : value));

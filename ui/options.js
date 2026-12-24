@@ -244,8 +244,8 @@ for (const [form, type, data] of [
 }
 
 $('export').onclick = async () => {
-  const { enabled, pausedUntil, sites, groups, subs, myFilters } = await chrome.storage.local.get({ enabled: true, pausedUntil: 0, sites: [], groups: {}, subs: [], myFilters: '' });
-  const data = { app: 'AdShield', version: chrome.runtime.getManifest().version, settings: { enabled: enabled || pausedUntil > 0, sites, groups }, subs: subs.map(({ url, name, on }) => ({ url, name, on })), myFilters };
+  const { enabled, pausedUntil, sites, groups, subs, myFilters, lang: chosen } = await chrome.storage.local.get({ enabled: true, pausedUntil: 0, sites: [], groups: {}, subs: [], myFilters: '', lang: '' });
+  const data = { app: 'AdShield', version: chrome.runtime.getManifest().version, settings: { enabled: enabled || pausedUntil > 0, sites, groups }, subs: subs.map(({ url, name, on }) => ({ url, name, on })), myFilters, lang: chosen || undefined };
   const href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
   el('a', { href, download: `adshield-backup-${today()}.json` }).click();
   URL.revokeObjectURL(href);

@@ -225,7 +225,8 @@ flowchart LR
 | `procedural.js` | Filters that need more than CSS, such as `:has-text()` |
 | `scriptlets/` | Fixes for single sites, made from uBlock Origin filters: rules in numbered files, code in `run.js` |
 | `filters/adshield.txt` | Our own small filter list |
-| `youtube.js` | Removes ads from the YouTube player |
+| `youtube.js` | Keeps ads out of the YouTube player |
+| `youtube.css` | Hides ads between the videos on YouTube |
 | `shorts.css` | Hides YouTube Shorts when the switch is on |
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty stand-ins for ad scripts |

@@ -1,0 +1,26 @@
+/* Hides ads between the videos of YouTube before the page is drawn for the first time.
+   The filter lists know most of them as well, but they are applied a moment later.
+   "#player-ads" and ".video-ads" are left out on purpose: the player needs them. */
+ytd-ad-slot-renderer,
+ytd-in-feed-ad-layout-renderer,
+ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
+ytd-display-ad-renderer,
+ytd-promoted-sparkles-web-renderer,
+ytd-promoted-video-renderer,
+ytd-search-pyv-renderer,
+ytd-companion-slot-renderer,
+ytd-action-companion-ad-renderer,
+ytd-player-legacy-desktop-watch-ads-renderer,
+ytd-ads-engagement-panel-content-renderer,
+ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+panel-ad-header-image-lockup-view-model,
+feed-ad-metadata-view-model,
+#masthead-ad,
+ad-slot-renderer,
+ytm-rich-item-renderer:has(ad-slot-renderer),
+ytm-companion-slot,
+ytm-companion-ad-renderer,
+ytm-promoted-sparkles-web-renderer,
+ytm-promoted-video-renderer {
+  display: none !important;
+}

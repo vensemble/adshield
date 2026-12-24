@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.0
+
+- **YouTube videos start at once.** The player now asks for videos without ads, so YouTube has nothing to wait for. Before, the ads were removed from the answer, and YouTube held the video back. YouTube Premium is left as it is
+- **YouTube: black screen that kept reloading.** The rules from uBlock Origin that ask for a held video in another way were only half supported, so the player started over again and again. All of them work now, and the number of restarts is limited in case YouTube changes again
+- **No more flashing ads in YouTube search.** Ads between the videos are hidden before the page is drawn. Before, they could stay visible for up to two seconds
+
 ## 3.2.0
 
 ### Speed

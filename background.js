@@ -528,7 +528,7 @@ async function apply() {
     await chrome.storage.local.remove('scripts');
     await chrome.scripting.unregisterContentScripts();
     const scripts = [];
-    if (player) scripts.push(pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], ['youtube.js'], sites));
+    if (player) scripts.push({ ...pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], ['youtube.js'], sites), css: ['youtube.css'] });
     if (hideShorts) scripts.push({
       id: 'shorts', matches: ['*://*.youtube.com/*'], css: ['shorts.css'], runAt: 'document_start',
       ...(sites.length && { excludeMatches: sites.map(sitePattern) }),

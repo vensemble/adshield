@@ -1,5 +1,8 @@
 <div align="center">
 
+<!-- New Year greeting: remove this picture in January -->
+<img src="docs/new-year.webp" alt="Animation: snow, lights and fireworks. Happy New Year 2027! AdShield 3.4.0 is the last update of 2026, the next ones come from January 5, 2027" width="100%">
+
 <img src="docs/banner.webp" alt="AdShield: a fast, private ad blocker for Chromium browsers" width="100%">
 
 <br><br>
@@ -27,6 +30,17 @@
 <img src="docs/demo.webp" alt="Animation: a page full of ads, one click on the AdShield menu, and the same page without ads" width="100%">
 
 <sub>Assembled from real captures of AdShield 3.2.0. The page was made for this demo, and its ads are hidden by the regular filter lists.</sub>
+
+### 🎮 New in 3.4.0: Twitch without ad breaks (beta)
+
+<img src="docs/twitch.webp" alt="The same live channel on Twitch at the same moment: an ad break without AdShield, the stream with AdShield 3.4.0" width="100%">
+
+Ads inside live streams are replaced with the stream itself, without a reload. Sponsor banners and paid places on Twitch are removed as well.
+
+> [!WARNING]
+> **Twitch support is in beta, so errors are possible**: a short pause, lower quality or an ad that slips through. Please test it on the channels you watch. If something goes wrong, write here: **[github.com/vensemble/adshield/issues](https://github.com/vensemble/adshield/issues)**. The name of the channel, the time and what you saw help the most.
+
+The idea of the spare sessions comes from [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions): see [who made what](#-built-on-open-sources).
 
 <img src="docs/coming-soon.png" alt="Coming soon: AdShield in the Chrome Web Store, with one-click install and automatic updates" width="100%">
 
@@ -56,6 +70,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | | |
 |---|---|
 | 🚫 **Ads** | Blocks banners, ad scripts and video ads, including pre-roll ads on YouTube |
+| 🎮 **Twitch** (beta) | Replaces ads inside live streams with the stream itself, without a reload, and removes sponsor banners and paid places |
 | 🕵️ **Trackers** | Stops analytics, tracking pixels and telemetry |
 | 🍪 **Cookie banners** | Hides "Accept all cookies" windows |
 | 💬 **Annoyances** | Hides newsletter pop-ups, chat bubbles, app banners and social buttons |
@@ -247,12 +262,14 @@ flowchart LR
 | `filters/adshield.txt` | Our own small filter list |
 | `youtube.js` | Keeps ads out of the YouTube player |
 | `youtube.css` | Hides ads between the videos on YouTube |
+| `twitch.js` | Keeps ads out of live streams on Twitch |
+| `twitch.css` | Hides ads around the Twitch player and on its pages |
 | `shorts.css` | Hides YouTube Shorts when the switch is on |
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty stand-ins for ad scripts |
 | `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded |
 | `rules/` | Rules of Strict mode and Clean links, and the switch that turns protection off |
-| `tests/` | Automated blocking test, privacy audit and [copy check](docs/copy-check.md) |
+| `tests/` | Automated blocking test, Twitch test, privacy audit and [copy check](docs/copy-check.md) |
 
 </details>
 
@@ -291,6 +308,7 @@ Or watch it live: open `chrome://extensions`, turn on Developer mode, click **se
 - Your settings, filters, excluded sites and daily counters are saved, but only on your device.
 - The servers that host the filter lists see your IP address, as with any download.
 - **Report this site** opens a GitHub form with the site name, only when you press it.
+- During an ad on Twitch, the open page asks Twitch for the same channel once more, without your account and cookies.
 - To hide ads faster, sites opened recently are remembered in memory until the browser closes. Private windows are left out.
 
 More in [PRIVACY.md](PRIVACY.md).
@@ -333,6 +351,7 @@ flowchart LR
 | [uBlock Origin filters](https://github.com/uBlockOrigin/uAssets) | Ads, trackers, scam sites and fixes for single sites | [GPL-3.0](https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE) |
 | [Fanboy Cookie List, Fanboy Annoyances](https://easylist.to) | Cookie banners and annoyances | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | [HaGeZi Multi Pro++ mini, Pop-Up Ads](https://github.com/hagezi/dns-blocklists) | Trackers and pop-up tabs | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) |
+| [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) by pixeltris and contributors, and its active fork by [ryanbr](https://github.com/ryanbr/TwitchAdSolutions) | Twitch: the method of spare sessions, the kinds of players and signed-out requests. The code in [`twitch.js`](twitch.js) is our own | [MIT](https://github.com/pixeltris/TwitchAdSolutions/blob/master/LICENSE), Copyright (c) 2020-present TwitchAdSolutions Contributors |
 | [AdShield list](filters/adshield.txt) | Our own small additions | GPL-3.0 |
 
 **See for yourself:** the addresses of all lists are in [`lists.js`](https://github.com/vensemble/adshield/blob/v3.2.0/lists.js#L6-L20), and the files made from uBlock Origin filters say so in their [first line](scriptlets/0.js).
@@ -350,6 +369,7 @@ This section is for the people who review extensions and repositories at GitHub,
 | 📋 **Whose filter lists are these?** | They belong to their authors: EasyList, uBlock Origin, Fanboy and HaGeZi. All of them are published under open licenses that allow this use | [Sources and licenses](#-built-on-open-sources) |
 | 🧑‍💻 **Whose code is this?** | The program is written for AdShield and has no third-party libraries | [`background.js`](background.js), [`lists.js`](lists.js), [`content.js`](content.js) |
 | 🧩 **What comes from uBlock Origin?** | Filters, and the rules for single sites made from them. The code that runs these rules is in one file and uses the same function names, so that the filters work | [`scriptlets/run.js`](scriptlets/run.js) and the first line of each numbered file |
+| 🎮 **What comes from TwitchAdSolutions?** | The method that keeps ads out of Twitch streams. No code was copied and no library was added | [`twitch.js`](twitch.js), [NOTICE.md](NOTICE.md) |
 | ⚖️ **Is the license kept?** | Yes. AdShield is under GPL-3.0, its complete source code is public, and the notices are included in every release | [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) |
 | 📦 **Is there hidden code?** | No. Nothing is minified or loaded from the internet, and there is no build step: the files in a release are the ones you see here | [Privacy](#-private-and-you-can-check-it) |
 | 🔑 **Why these permissions?** | Each one is explained | [PRIVACY.md](PRIVACY.md#permissions) |
@@ -366,6 +386,7 @@ This section is for the people who review extensions and repositories at GitHub,
 | 🐢 [adblock.turtlecute.org](https://adblock.turtlecute.org/) | **98%** (128 of 130) |
 | 🧪 [tryblock.org](https://tryblock.org/adblock-test) | **12 of 12** on all three levels ¹ |
 | 🪟 Pop-ups, redirects and walls | **21 of 21** own scenarios, including sign-in windows that must stay open |
+| 🎮 Twitch, two live channels ³ | **0 seconds of ads** in 50 seconds, 13 and 14 without AdShield |
 | ⚡ Time to hide an ad | **about 12 ms**, and about 9 ms on the next pages of the same site |
 | ⏱️ Added page load time | **about 20 ms** on a test page with 6,000 elements and 8 frames |
 | 🔘 Turning protection on or off | **about 4 ms** ² |
@@ -375,6 +396,8 @@ This section is for the people who review extensions and repositories at GitHub,
 <sub>¹ tryblock.org shows drawings of ads and checks whether they are hidden. It does not open real pop-ups or redirects: its pop-up item reports success after any click, and its redirect drawing is hidden by a filter written for that page. The real protection is checked by our own scenarios with real tabs.</sub>
 
 <sub>² Version 3.2.0, Chromium 161.</sub>
+
+<sub>³ Version 3.4.0, Chromium 161, one run on December 24, 2026, signed out. The player was asked to be of the kind that gets ads most often. Run it yourself: `python tests/twitch_test.py --live`.</sub>
 
 ### 🤖 Check it yourself
 
@@ -417,7 +440,13 @@ AdShield allows one new tab per click. If you trust the site, turn AdShield off 
 <details>
 <summary>📺 <b>Does it block absolutely every ad?</b></summary>
 <br>
-No blocker can. Ads that are part of the video itself, such as Twitch ads or sponsored segments, may remain, and so may some sponsored posts on social networks. YouTube also changes its player regularly.
+No blocker can. What people show in their own videos, such as sponsored segments or the logo of a sponsor in a stream, remains, and so may some sponsored posts on social networks. YouTube and Twitch also change their players regularly.
+</details>
+
+<details>
+<summary>🎮 <b>A Twitch stream is black for a few seconds or less sharp</b></summary>
+<br>
+Twitch had an ad in every session AdShield tried. It then shows the stream in 360p, or cuts the ad out and waits until it is over. Streams for subscribers only have no spare session, so ads there can only be cut out. Use only one Twitch ad blocker at a time: two of them get in each other's way.
 </details>
 
 <details>
@@ -470,7 +499,7 @@ Bug reports, translations and pull requests are welcome. Start with [CONTRIBUTIN
 
 ## 🙏 Credits
 
-Thank you to the authors of EasyList, uBlock Origin, Fanboy and HaGeZi lists. Their work, with licenses, is listed in [Built on open sources](#-built-on-open-sources).
+Thank you to the authors of EasyList, uBlock Origin, Fanboy and HaGeZi lists, and to pixeltris, ryanbr and all contributors of [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions), who found out how to keep ads out of Twitch. Their work, with licenses, is listed in [Built on open sources](#-built-on-open-sources).
 
 ## 📄 License
 

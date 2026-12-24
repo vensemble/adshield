@@ -545,13 +545,14 @@ async function apply() {
   const player = enabled && on('ads'), hideShorts = enabled && groups.shorts;
   const scriptStamp = JSON.stringify([version, player, hideShorts, sites]);
   // The browser is asked as well: a script that got lost would otherwise never come back.
-  const wanted = [player && 'youtube', hideShorts && 'shorts'].filter(Boolean);
+  const wanted = [player && 'youtube', player && 'twitch', hideShorts && 'shorts'].filter(Boolean);
   const present = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
   if ((await chrome.storage.local.get('scripts')).scripts !== scriptStamp || !wanted.every((id) => present.includes(id))) {
     await chrome.storage.local.remove('scripts');
     await chrome.scripting.unregisterContentScripts();
     const scripts = [];
     if (player) scripts.push({ ...pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], ['youtube.js'], sites), css: ['youtube.css'] });
+    if (player) scripts.push({ ...pageScript('twitch', ['*://*.twitch.tv/*'], ['twitch.js'], sites), css: ['twitch.css'] });
     if (hideShorts) scripts.push({
       id: 'shorts', matches: ['*://*.youtube.com/*'], css: ['shorts.css'], runAt: 'document_start', ...except(sites),
     });

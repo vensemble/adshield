@@ -3,7 +3,8 @@
 AdShield does not collect, send or sell any data.
 
 - **No servers.** The project has no backend, analytics or accounts.
-- **Network requests.** The extension only downloads filter lists: from `easylist.to`, `secure.fanboy.co.nz` and `raw.githubusercontent.com`, and from the addresses of regional or custom lists you turn on. The hosts of these lists see your IP address, as with any download.
+- **Network requests.** Apart from the Twitch requests described below, the extension only downloads filter lists: from `easylist.to`, `secure.fanboy.co.nz` and `raw.githubusercontent.com`, and from the addresses of regional or custom lists you turn on. The hosts of these lists see your IP address, as with any download.
+- **Twitch.** When an ad starts in a live stream, the open Twitch page asks Twitch for the same channel a second time. These requests go only to Twitch, with the name of the channel and a random number instead of your device, without your account and cookies. Twitch sees your IP address, as it does for the stream itself.
 - **Report this site.** Only when you press this button, a form on `github.com` opens with the site name, the AdShield and browser versions and the switches that are off. GitHub receives them when the form opens. The full page address is not included, and nothing is published until you submit the form.
 - **Stored on your device.** Settings, your filters, excluded sites and daily counts of blocked requests. Addresses of pages you visit are not recorded.
 - **Kept in memory only.** Hiding rules that were useful on recently opened sites, together with the site names, to hide ads faster on the next page. The address of an open tab and the last clicked link, to tell ads from the tabs you wanted. They are erased when the browser closes and are never saved for private windows.

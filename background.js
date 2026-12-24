@@ -1,7 +1,7 @@
 // AdShield - https://github.com/vensemble/adshield
 // Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
-importScripts('lists.js', 'procedural.js', 'scriptlets/sites.js', 'guard.js');
+importScripts('lists.js', 'procedural.js', 'scriptlets/sites.js', 'guard.js', 'ui/i18n.js');
 
 const BASE = Object.keys(LIST_URLS); // built-in lists: ads, privacy, cookies, annoyances
 const GROUPS = [...BASE, 'subs', 'mine']; // plus subscribed lists and the user's own filters
@@ -807,9 +807,7 @@ chrome.alarms.onAlarm.addListener((a) => {
 chrome.runtime.onInstalled.addListener(() => {
   loadCore().catch((e) => console.error('AdShield:', e)); // lay out the data ahead of time
   schedule();
-  chrome.contextMenus.removeAll(() => chrome.contextMenus.create({
-    id: 'pick', title: 'Block element…', contexts: ['all'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
-  }));
+  addMenu().catch(() => {});
   serial(() => chrome.storage.local.remove('scripts')); // the browser forgets them on every update
   serial(apply).then(tryUpdate, () => {});
   startInOpenTabs().catch(() => {});
@@ -833,6 +831,15 @@ chrome.runtime.onStartup.addListener(() => {
 });
 
 // ---------- Element picker, menu and shortcuts ----------
+
+// The menu item speaks the language chosen in the menu, or else the language of the browser.
+async function addMenu() {
+  const { lang } = await chrome.storage.local.get('lang');
+  await chrome.contextMenus.removeAll();
+  chrome.contextMenus.create({
+    id: 'pick', title: translate(pickLang(lang), 'pick') + '…', contexts: ['all'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
+  });
+}
 
 const startPicker = (tabId) => chrome.scripting.executeScript({ target: { tabId }, files: ['ui/i18n.js', 'ui/picker.js'] });
 

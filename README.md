@@ -83,6 +83,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 👻 **Invisible traps** | Removes transparent links that cover a page and catch the first click |
 | 💪 **Strict mode** | Also blocks social widgets, marketing tools and crypto miners |
 | 📱 **No Shorts** | Optional switch that removes Shorts from YouTube |
+| 🎮 **No Playables** | Optional switch that removes games from YouTube |
 | ⏸️ **Pause** | Turns protection off for 30 minutes and back on by itself |
 | 🌍 **Regional lists** | One-click lists for German, French, Spanish, Italian, Portuguese, Polish, Dutch, Chinese, Japanese and Turkish sites |
 | 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL. Lines that will not work are pointed out |
@@ -265,6 +266,7 @@ flowchart LR
 | `twitch.js` | Keeps ads out of live streams on Twitch |
 | `twitch.css` | Hides ads around the Twitch player and on its pages |
 | `shorts.css` | Hides YouTube Shorts when the switch is on |
+| `playables.css` | Hides YouTube Playables (games) when the switch is on |
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty stand-ins for ad scripts |
 | `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded |

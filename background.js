@@ -6,10 +6,11 @@ importScripts('lists.js', 'procedural.js', 'scriptlets/sites.js', 'guard.js', 'u
 const BASE = Object.keys(LIST_URLS); // built-in lists: ads, privacy, cookies, annoyances
 const GROUPS = [...BASE, 'subs', 'mine']; // plus subscribed lists and the user's own filters
 const STATIC_ONLY = ['strict', 'links']; // rulesets that never need downloading
+const YOUTUBE_PARTS = ['shorts', 'playables']; // parts of YouTube that can be hidden, each with a style of the same name
 const DEFAULTS = {
   enabled: true,
   sites: [],
-  groups: { ads: true, privacy: true, cookies: true, annoyances: true, strict: true, links: true, shorts: false },
+  groups: { ads: true, privacy: true, cookies: true, annoyances: true, strict: true, links: true, shorts: false, playables: false },
   pausedUntil: 0, // time when a temporary pause ends
 };
 const BADGE_COLOR = '#0f766e';
@@ -542,10 +543,10 @@ async function apply() {
   }
 
   // The same for scripts and styles that are added to pages of particular sites.
-  const player = enabled && on('ads'), hideShorts = enabled && groups.shorts;
-  const scriptStamp = JSON.stringify([version, player, hideShorts, sites]);
+  const player = enabled && on('ads'), hidden = YOUTUBE_PARTS.filter((part) => enabled && groups[part]);
+  const scriptStamp = JSON.stringify([version, player, hidden, sites]);
   // The browser is asked as well: a script that got lost would otherwise never come back.
-  const wanted = [player && 'youtube', player && 'twitch', hideShorts && 'shorts'].filter(Boolean);
+  const wanted = [player && 'youtube', player && 'twitch', ...hidden].filter(Boolean);
   const present = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
   if ((await chrome.storage.local.get('scripts')).scripts !== scriptStamp || !wanted.every((id) => present.includes(id))) {
     await chrome.storage.local.remove('scripts');
@@ -553,12 +554,12 @@ async function apply() {
     const scripts = [];
     if (player) scripts.push({ ...pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], ['youtube.js'], sites), css: ['youtube.css'] });
     if (player) scripts.push({ ...pageScript('twitch', ['*://*.twitch.tv/*'], ['twitch.js'], sites), css: ['twitch.css'] });
-    if (hideShorts) scripts.push({
-      id: 'shorts', matches: ['*://*.youtube.com/*'], css: ['shorts.css'], runAt: 'document_start', ...except(sites),
+    for (const part of hidden) scripts.push({
+      id: part, matches: ['*://*.youtube.com/*'], css: [part + '.css'], runAt: 'document_start', ...except(sites),
     });
     if (scripts.length) await chrome.scripting.registerContentScripts(scripts);
     await chrome.storage.local.set({ scripts: scriptStamp });
-    await switchShorts(hideShorts, sites);
+    await switchParts(hidden, sites);
   }
   await chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: enabled });
   await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
@@ -566,20 +567,20 @@ async function apply() {
 
 // Registered styles reach only pages opened later, so YouTube tabs that are already open are switched here.
 // A registered style cannot be taken out of a page: the attribute turns it off instead (see shorts.css).
-async function switchShorts(hidden, sites) {
+async function switchParts(hidden, sites) {
   const tabs = await chrome.tabs.query({ url: '*://*.youtube.com/*', discarded: false });
-  await Promise.all(tabs.map(async (tab) => {
-    const target = { tabId: tab.id }, files = ['shorts.css'];
-    const hide = hidden && !isAllowed(hostOf(tab.url), sites);
+  await Promise.all(tabs.flatMap((tab) => YOUTUBE_PARTS.map(async (part) => {
+    const target = { tabId: tab.id }, files = [part + '.css'];
+    const hide = hidden.includes(part) && !isAllowed(hostOf(tab.url), sites);
     try {
       await chrome.scripting.executeScript({
-        target, injectImmediately: true, args: [!hide],
-        func: (show) => document.documentElement.toggleAttribute('data-adshield-shorts', show),
+        target, injectImmediately: true, args: ['data-adshield-' + part, !hide],
+        func: (name, show) => document.documentElement.toggleAttribute(name, show),
       });
       await chrome.scripting.removeCSS({ target, files }); // never two copies
       if (hide) await chrome.scripting.insertCSS({ target, files });
     } catch { /* the tab was closed or shows an error page */ }
-  }));
+  })));
 }
 
 async function saveSettings(change) {

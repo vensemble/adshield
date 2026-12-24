@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Hide YouTube Playables**, a switch on the Protection page, off by default. It removes the games from the YouTube home page, search and menu, in all languages and without a reload
+
 ## 3.4.1
 
 A hotfix for YouTube. The next planned updates still come from January 5, 2027.

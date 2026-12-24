@@ -1,0 +1,13 @@
+/* Hides Playables, the games on YouTube. Added to its pages only while the switch in the dashboard is on.
+   Everything here is found by its address, so it works in all languages. The page /playables itself stays usable by a direct link.
+   The attribute is set when the switch is turned off while the page is open. */
+html:not([data-adshield-playables]) :is(
+ytd-guide-entry-renderer:has(a[href^="/playables"]),
+ytd-mini-guide-entry-renderer:has(a[href^="/playables"]),
+ytd-browse:not([page-subtype="playables"]) ytd-rich-section-renderer:has(a[href^="/playables"]),
+ytd-browse:not([page-subtype="playables"]) ytd-rich-item-renderer:has(a[href^="/playables"]),
+ytd-search ytd-horizontal-card-list-renderer:has(a[href^="/playables"]),
+ytm-rich-section-renderer:has(a[href^="/playables"])
+) {
+  display: none !important;
+}

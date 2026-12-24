@@ -1,0 +1,37 @@
+name: Copy check
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: How many days back to look for ad blockers and extensions
+        default: '1.5'
+  schedule:
+    - cron: '23 5 * * *' # every day
+
+permissions:
+  contents: read
+  issues: write # to report a copy
+
+concurrency:
+  group: copy-check
+
+jobs:
+  search:
+    name: Similar repositories
+    if: github.repository == 'vensemble/adshield' # not in forks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # all releases are compared
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Compare the code
+        run: python tests/copy_check.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          THRESHOLD: '90' # percent
+          DAYS: ${{ inputs.days || '1.5' }}

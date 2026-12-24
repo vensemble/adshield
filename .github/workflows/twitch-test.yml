@@ -1,0 +1,33 @@
+name: Twitch test
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
+  schedule:
+    - cron: '43 6 * * *' # every day: Twitch changes often
+
+permissions:
+  contents: read
+
+concurrency:
+  group: twitch-test
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Twitch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install Chromium
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Check Twitch
+        run: python tests/twitch_test.py --live

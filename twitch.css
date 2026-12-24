@@ -1,0 +1,25 @@
+/* Hides ads around the player and on the pages of Twitch before they are drawn for the first time.
+   Without it the lists block the ads, but their empty boxes stay or press the video to the side.
+   ":not(.adsbox)" leaves alone a decoy that Twitch uses to find ad blockers. */
+
+/* Home page, categories and followed channels */
+.headliner-ad,
+[data-a-target="frontpage-headliner"],
+[data-a-target="directory-banner-ad-slot"],
+[data-a-target="following-banner-ad-slot"],
+
+/* Beside, below and over the video */
+.stream-display-ad__wrapper:not(.adsbox),
+[data-test-selector="sda-wrapper"],
+[data-test-selector="shoppable-sda-wrapper"],
+[data-a-target="shoppable-ad-surface"],
+.audio-ax-overlay,
+.outstream-controls,
+
+/* Sponsors of a channel: over the video and in the list of channels. Followed channels stay in the list. */
+.channel-skins-overlay__background,
+.side-nav-card__link--sponsored,
+.side-nav-card--promoted-recommended,
+.side-nav-promoted-followed-card__sponsorship {
+  display: none !important;
+}

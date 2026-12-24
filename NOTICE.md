@@ -25,3 +25,5 @@ These terms apply to the material written for AdShield by its copyright holder, 
 ## Third-party material
 
 The files in `data/` and `scriptlets/` contain or are made from filter lists by other authors, under their own licenses. They are listed in [README.md](README.md#-built-on-open-sources).
+
+`twitch.js` is written for AdShield. Its method (spare sessions of the same channel, the kinds of players to ask for and requests without an account) comes from TwitchAdSolutions by pixeltris and contributors, https://github.com/pixeltris/TwitchAdSolutions, and its fork by ryanbr, https://github.com/ryanbr/TwitchAdSolutions. Both are published under the MIT License, Copyright (c) 2020-present TwitchAdSolutions Contributors.

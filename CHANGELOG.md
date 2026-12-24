@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.4.0
+
+The last update of 2026. The next ones come from January 5, 2027. Happy New Year!
+
+- **Twitch without ads in the stream (beta).** Twitch builds ads into the live video on its server. When one starts, AdShield opens a second, signed-out session of the same channel and shows its video instead. If every session has an ad, the ad is cut out, and the picture waits for the stream
+- **No reload after an ad.** The player moves between the sessions without a restart and without a pause
+- **Sponsors and paid places on Twitch.** The sponsor banner over the video, ads that press the video to the side, the big ad on the home page, banners in categories and paid channels in the lists are gone. Channels you follow stay
+- **Language.** The right-click menu item keeps the chosen language after an update, and a backup includes the language
+- **Credits.** The method for Twitch comes from [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) (MIT)
+- **Twitch test.** 14 scenarios on a copy of Twitch and a check on the real one, every day in the Actions tab
+- What a streamer shows in the picture, such as a sponsor's logo, is part of the video and stays
+- Problems with Twitch? Please write to [github.com/vensemble/adshield/issues](https://github.com/vensemble/adshield/issues)
+
 ## 3.3.1
 
 - **Smaller download.** The built-in lists are stored more compactly: the zip is a tenth smaller, with exactly the same rules

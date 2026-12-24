@@ -1,0 +1,33 @@
+name: Privacy audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
+  schedule:
+    - cron: '41 6 * * 1' # every Monday
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Requests, storage and code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install Chromium
+        run: |
+          pip install playwright
+          playwright install --with-deps chromium
+      - name: Check the privacy promises
+        run: python tests/privacy_audit.py

@@ -1,0 +1,452 @@
+// Runs only on sites that need a fix and stops the scripts that insert ads or detect ad blockers.
+// The rules come from the numbered file inserted just before; no script of the page runs in between.
+(() => {
+  'use strict';
+  const [RULES, HOSTS, EXCEPT] = globalThis.adshieldFix;
+  delete globalThis.adshieldFix;
+
+  // ---------- Helpers ----------
+
+  const noop = () => {};
+  const isObject = (v) => (typeof v === 'object' && v !== null) || typeof v === 'function';
+  const TOKEN = Math.random().toString(36).slice(2);
+  // Scripts are stopped by an error with a random name, which is then kept out of the console.
+  const stop = () => { throw new ReferenceError(TOKEN); };
+  addEventListener('error', (e) => {
+    if (String(e.message).includes(TOKEN)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+
+  // 'text' or '/regular expression/flags'. Nothing or '*' matches everything.
+  function pattern(p = '') {
+    if (p === '' || p === '*') return /^/;
+    const m = /^\/(.+)\/([imsu]*)$/s.exec(p);
+    return m ? new RegExp(m[1], m[2]) : new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  }
+  // The same, but '!text' means "does not match".
+  function matcher(p = '') {
+    const not = p[0] === '!';
+    const re = pattern(not ? p.slice(1) : p);
+    return (s) => re.test(s) !== not;
+  }
+  const source = (v) => { try { return typeof v === 'object' && v ? String(v.handleEvent ?? v) : String(v); } catch { return ''; } };
+  const options = (list) => { const o = {}; for (let i = 0; i < list.length; i += 2) o[list[i]] = list[i + 1]; return o; };
+
+  // A Proxy keeps toString() native, so the page cannot tell that the function was changed.
+  function wrap(owner, name, apply) {
+    const fn = owner?.[name];
+    if (typeof fn === 'function') owner[name] = new Proxy(fn, { apply });
+  }
+  function resolve(path) {
+    const parts = path.split('.');
+    const name = parts.pop();
+    let owner = window;
+    for (const p of parts) { owner = owner?.[p]; if (!isObject(owner)) return []; }
+    return [owner, name];
+  }
+  // Calls hook on every read of window.a.b.c, also when the objects are created later.
+  function onAccess(owner, path, make) {
+    const i = path.indexOf('.');
+    const name = i < 0 ? path : path.slice(0, i);
+    const old = Object.getOwnPropertyDescriptor(owner, name);
+    if (old && !old.configurable) return;
+    if (i < 0) { Object.defineProperty(owner, name, make(owner[name], old)); return; }
+    const rest = path.slice(i + 1);
+    let value = owner[name];
+    if (isObject(value)) onAccess(value, rest, make);
+    if (old && isObject(value)) return;
+    Object.defineProperty(owner, name, {
+      configurable: true, enumerable: true, get: () => value,
+      set(v) { value = v; if (isObject(v)) onAccess(v, rest, make); },
+    });
+  }
+  function whenReady(run, stay = true) {
+    const go = () => {
+      run();
+      if (!stay) return;
+      let timer;
+      new MutationObserver(() => { timer ??= setTimeout(() => { timer = undefined; run(); }, 50); })
+        .observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'href'] });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go, { once: true });
+    else go();
+  }
+  const each = (selector, run) => { try { document.querySelectorAll(selector).forEach(run); } catch { /* unknown selector */ } };
+
+  const CONSTANTS = {
+    undefined, false: false, true: true, null: null, '': '', "''": '', yes: 'yes', no: 'no', on: 'on', off: 'off', NaN,
+    noopFunc: () => {}, trueFunc: () => true, falseFunc: () => false, throwFunc: () => { throw ''; }, noopCallbackFunc: () => () => {},
+    noopPromiseResolve: () => Promise.resolve(new Response()), noopPromiseReject: () => Promise.reject(new Error()),
+    emptyObj: {}, '{}': {}, emptyArr: [], '[]': [],
+  };
+  function constant(raw, as) {
+    let v;
+    if (Object.hasOwn(CONSTANTS, raw)) v = CONSTANTS[raw];
+    else if (/^-?\d+(\.\d+)?$/.test(raw)) v = Number(raw);
+    else if (raw?.startsWith('{')) { try { v = JSON.parse(raw).value; } catch { return [false]; } }
+    else return [false];
+    if (as === 'function') return [true, () => v];
+    if (as === 'callback') return [true, () => () => v];
+    if (as === 'resolved') return [true, Promise.resolve(v)];
+    if (as === 'rejected') return [true, Promise.reject(v)];
+    return [true, v];
+  }
+
+  // Removes 'a.b.[].c' from an object. '[]' or '{}' or '*' stands for every element, '[-]' and '{-}' remove whole elements.
+  function prune(o, path, remove = true) {
+    if (!isObject(o)) return false;
+    const i = path.indexOf('.');
+    const name = i < 0 ? path : path.slice(0, i), rest = i < 0 ? '' : path.slice(i + 1);
+    if (name === '[-]' || name === '{-}') {
+      let hit = false;
+      for (const k of Object.keys(o).reverse()) {
+        if (!prune(o[k], rest, false)) continue;
+        hit = true;
+        if (remove) { if (Array.isArray(o)) o.splice(k, 1); else delete o[k]; }
+      }
+      return hit;
+    }
+    if (name === '[]' || name === '{}' || name === '*') {
+      if (name === '[]' && !Array.isArray(o)) return false;
+      let hit = false;
+      for (const k of Object.keys(o)) {
+        if (rest) hit = prune(o[k], rest, remove) || hit;
+        else { hit = true; if (remove) delete o[k]; }
+      }
+      return hit;
+    }
+    if (!Object.hasOwn(o, name)) return false;
+    if (rest) return prune(o[name], rest, remove);
+    if (remove) delete o[name];
+    return true;
+  }
+  function pruner(paths = '', needed = '') {
+    const all = paths.split(/\s+/).filter(Boolean), must = needed.split(/\s+/).filter(Boolean);
+    return (o) => {
+      if (isObject(o) && must.every((p) => prune(o, p, false))) for (const p of all) prune(o, p);
+      return o;
+    };
+  }
+
+  // 'text method:POST': every part must match the request.
+  function requestMatcher(text = '') {
+    const parts = text.split(/\s+/).filter(Boolean).map((p) => {
+      const m = /^(url|method|body|mode|credentials|cache|referrer|redirect|keepalive|integrity|headers):(.+)$/.exec(p);
+      return [m ? m[1] : 'url', matcher(m ? m[2] : p)];
+    });
+    return (request) => parts.length > 0 && parts.every(([k, ok]) => ok(String(request[k] ?? '')));
+  }
+  function fetchInfo([input, init]) {
+    const r = input instanceof Request ? input : { url: String(input) };
+    return { url: r.url, method: init?.method ?? r.method ?? 'GET', body: init?.body, mode: init?.mode ?? r.mode, credentials: init?.credentials ?? r.credentials };
+  }
+  const BODIES = { emptyObj: '{}', emptyArr: '[]', emptyStr: '', '{}': '{}', '[]': '[]' };
+  const bodyOf = (directive) => (directive === 'true' ? TOKEN.repeat(4) : BODIES[directive] ?? '');
+
+  function timers(name, needle, delay) {
+    if (!needle && !delay) return;
+    const okText = matcher(needle), notDelay = delay?.[0] === '!', ms = parseInt(notDelay ? delay.slice(1) : delay, 10);
+    wrap(window, name, (fn, self, args) => {
+      if (okText(source(args[0])) && (Number.isNaN(ms) || (Math.trunc(args[1] ?? 0) === ms) !== notDelay)) args[0] = noop;
+      return Reflect.apply(fn, self, args);
+    });
+  }
+  function faster(name, needle, delay = '1000', boost = '0.05') {
+    const ok = matcher(needle), ms = parseInt(delay, 10), k = Math.min(50, Math.max(0.001, parseFloat(boost) || 0.05));
+    wrap(window, name, (fn, self, args) => {
+      if ((delay === '*' || args[1] === (ms || 1000)) && ok(source(args[0]))) args[1] *= k;
+      return Reflect.apply(fn, self, args);
+    });
+  }
+  // Pages with Trusted Types accept a new script text only from a policy. It stays private to this file.
+  let policy;
+  function scriptText(text) {
+    policy ??= window.trustedTypes?.createPolicy('p' + Math.random().toString(36).slice(2), { createScript: (s) => s }) ?? { createScript: (s) => s };
+    return policy.createScript(text);
+  }
+  function nodeText(change, nodeName, needle, extra) {
+    const name = pattern(/^\/.*\/$/.test(nodeName) ? nodeName : `/^${nodeName}$/i`), re = pattern(needle);
+    const o = options(extra), must = pattern(o.condition ?? o.includes), never = o.excludes ? pattern(o.excludes) : null;
+    let left = Number(o.sedCount) || Infinity;
+    const check = (node) => {
+      if (left <= 0 || node === document.currentScript || !name.test(node.nodeName)) return;
+      const text = node.textContent;
+      re.lastIndex = 0;
+      if (!re.test(text) || !must.test(text) || never?.test(text)) return;
+      left--;
+      try {
+        const next = change(text, re);
+        node.textContent = node instanceof HTMLScriptElement ? scriptText(next) : next;
+      } catch { /* protected by the page */ }
+    };
+    // Scripts are changed after they are added and before they run.
+    const observer = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) {
+        check(n);
+        if (n.firstElementChild) n.querySelectorAll('*').forEach(check);
+      }
+      if (left <= 0) observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+    document.querySelectorAll('*').forEach(check);
+  }
+  const STORED = /^(?:|undefined|null|true|false|yes|no|on|off|accept(?:ed)?|reject(?:ed)?|den(?:y|ied)|allow(?:ed)?|necessary|required|essential|ok|closed?|hide|hidden|done|dismiss(?:ed)?|\{\}|\[\]|emptyObj|emptyArr|\$remove\$|-?\d{1,5})$/i;
+  const stamp = (v) => String(v).replace('$now$', Date.now()).replace('$currentDate$', Date()).replace('$currentISODate$', new Date().toISOString());
+  function store(area, key, value, trusted) {
+    if (!trusted && !STORED.test(value)) return;
+    if (value === '$remove$') {
+      const re = pattern(key);
+      for (const k of Object.keys(area)) if (/^\//.test(key) ? re.test(k) : k === key) area.removeItem(k);
+    } else area.setItem(key, { emptyObj: '{}', emptyArr: '[]' }[value] ?? stamp(value));
+  }
+  function cookie(name, value, path = '/', trusted, age = '') {
+    if (!trusted && !STORED.test(value)) return;
+    if (document.cookie.split('; ').includes(`${name}=${value}`)) return;
+    const seconds = { '1day': 86400, '1year': 31536000 }[age] ?? Number(age);
+    document.cookie = `${name}=${stamp(value)}; path=${path === 'none' ? '' : path || '/'}${seconds ? `; max-age=${seconds}` : ''}`;
+  }
+
+  // ---------- Actions used by the filter lists ----------
+
+  const S = {
+    'set-constant'(path, raw, ...rest) {
+      const [known, value] = constant(raw, rest[rest.indexOf('as') + 1 || -1]);
+      if (!known) return;
+      if (value instanceof Promise) value.catch(noop);
+      onAccess(window, path, (current, old) => {
+        // A value of another type means that the page uses this name for something else.
+        if (current != null && value != null && typeof current !== typeof value) return old ?? { value: current, writable: true, configurable: true };
+        return { configurable: true, enumerable: true, get: () => value, set: noop };
+      });
+    },
+    'abort-on-property-read'(path) { onAccess(window, path, () => ({ get: stop, set: noop })); },
+    'abort-on-property-write'(path) {
+      const [owner, name] = resolve(path);
+      if (!owner) return;
+      delete owner[name];
+      Object.defineProperty(owner, name, { get: () => undefined, set: stop });
+    },
+    'abort-current-script'(path, needle, context) {
+      const [owner, name] = resolve(path);
+      if (!owner) return;
+      const re = pattern(needle), from = context ? pattern(context) : null, me = document.currentScript;
+      const old = Object.getOwnPropertyDescriptor(owner, name);
+      if (old && !old.configurable) return;
+      let value = owner[name];
+      const check = () => {
+        const s = document.currentScript;
+        if (!(s instanceof HTMLScriptElement) || s === me || (from && !from.test(s.src))) return;
+        if (re.test(s.textContent)) stop();
+      };
+      Object.defineProperty(owner, name, {
+        configurable: true, enumerable: old?.enumerable ?? true,
+        get() { check(); return old?.get ? old.get.call(this) : value; },
+        set(v) { check(); if (old?.set) old.set.call(this, v); else value = v; },
+      });
+    },
+    'abort-on-stack-trace'(path, needle) {
+      const re = pattern(needle);
+      const check = () => {
+        const lines = (new Error().stack ?? '').split('\n').slice(3)
+          .map((l) => l.replace(/\(?(https?:[^\s)]*)\)?/, (_, u) => (u.replace(/:\d+:\d+$/, '') === location.href.replace(/#.*/, '') ? 'inlineScript ' + u : u)).trim());
+        if (re.test('stackDepth:' + lines.length + '\t' + lines.join('\t'))) stop();
+      };
+      onAccess(window, path, (value, old) => ({
+        configurable: true, get() { check(); return old?.get ? old.get.call(this) : value; }, set(v) { check(); value = v; },
+      }));
+    },
+    'prevent-setTimeout': (needle, delay) => timers('setTimeout', needle, delay),
+    'prevent-setInterval': (needle, delay) => timers('setInterval', needle, delay),
+    'prevent-requestAnimationFrame'(needle) {
+      if (!needle) return;
+      const ok = matcher(needle);
+      wrap(window, 'requestAnimationFrame', (fn, self, args) => Reflect.apply(fn, self, ok(source(args[0])) ? [noop] : args));
+    },
+    'nano-setInterval-booster': (...a) => faster('setInterval', ...a),
+    'nano-setTimeout-booster': (...a) => faster('setTimeout', ...a),
+    'prevent-addEventListener'(type, needle, ...extra) {
+      if (!type && !needle) return;
+      const okType = matcher(type), okText = matcher(needle), { elements } = options(extra);
+      wrap(EventTarget.prototype, 'addEventListener', (fn, self, args) => {
+        const target = !elements || (elements === 'window' ? self === window : elements === 'document' ? self === document : self?.matches?.(elements));
+        if (args[1] && target && okType(String(args[0])) && okText(source(args[1]))) return undefined;
+        return Reflect.apply(fn, self, args);
+      });
+    },
+    'prevent-fetch'(what, body) {
+      const ok = requestMatcher(what);
+      wrap(window, 'fetch', (fn, self, args) => {
+        const info = fetchInfo(args);
+        if (!ok(info)) return Reflect.apply(fn, self, args);
+        const r = new Response(bodyOf(body), { statusText: 'OK' });
+        Object.defineProperty(r, 'url', { value: info.url });
+        return Promise.resolve(r);
+      });
+    },
+    'prevent-xhr'(what, body) {
+      const ok = requestMatcher(what), caught = new WeakMap();
+      wrap(XMLHttpRequest.prototype, 'open', (fn, self, args) => {
+        const info = { method: args[0], url: String(args[1]) };
+        if (ok(info)) caught.set(self, info); else caught.delete(self);
+        return Reflect.apply(fn, self, args);
+      });
+      wrap(XMLHttpRequest.prototype, 'send', (fn, self, args) => {
+        if (!caught.has(self)) return Reflect.apply(fn, self, args);
+        const text = bodyOf(body);
+        let response = text;
+        if (self.responseType === 'json') { try { response = JSON.parse(text); } catch { response = {}; } }
+        if (self.responseType === 'arraybuffer') response = new ArrayBuffer(0);
+        if (self.responseType === 'blob') response = new Blob([]);
+        const values = { readyState: 4, status: 200, statusText: 'OK', response, responseURL: caught.get(self).url };
+        if (/^(text)?$/.test(self.responseType)) values.responseText = text;
+        for (const [k, v] of Object.entries(values)) Object.defineProperty(self, k, { value: v, configurable: true });
+        setTimeout(() => { for (const e of ['readystatechange', 'load', 'loadend']) self.dispatchEvent(new Event(e)); }, 1);
+        return undefined;
+      });
+    },
+    'prevent-window-open'(needle = '', delay = '', decoy = '') {
+      // The older form is ('0' or '1', pattern, delay).
+      if (needle === '0' || needle === '1') [needle, delay] = [(needle === '0' ? '!' : '') + delay, decoy];
+      const ok = needle ? matcher(needle) : () => true;
+      const page = { closed: false, close: noop, focus: noop, blur: noop, postMessage: noop, moveTo: noop, resizeTo: noop, opener: null, location: { href: 'about:blank', replace: noop }, document: { write: noop, close: noop, open: noop } };
+      wrap(window, 'open', (fn, self, args) => (ok(args.join(' ')) ? (delay || decoy ? page : null) : Reflect.apply(fn, self, args)));
+    },
+    'remove-node-text': (name, needle, ...extra) => nodeText(() => '', name, needle, extra),
+    'replace-node-text': (name, needle, to = '', ...extra) => nodeText((text, re) => text.replace(needle === '' || needle === '*' ? text : re, to), name, needle, extra),
+    'json-prune'(paths, needed, stack) {
+      const run = pruner(paths, needed), from = stack && stack !== 'stackToMatch' ? pattern(stack) : null;
+      const go = (o) => (!from || from.test(new Error().stack) ? run(o) : o);
+      wrap(JSON, 'parse', (fn, self, args) => go(Reflect.apply(fn, self, args)));
+      wrap(Response.prototype, 'json', (fn, self, args) => Reflect.apply(fn, self, args).then(go));
+    },
+    'json-prune-fetch-response'(paths, needed, ...extra) {
+      const run = pruner(paths, needed), what = options(extra).propsToMatch, ok = what ? requestMatcher(what) : () => true;
+      wrap(window, 'fetch', (fn, self, args) => {
+        const answer = Reflect.apply(fn, self, args);
+        if (!ok(fetchInfo(args))) return answer;
+        return answer.then((r) => r.clone().json().then((o) => {
+          const changed = new Response(JSON.stringify(run(o)), { status: r.status, statusText: r.statusText, headers: r.headers });
+          Object.defineProperties(changed, { url: { value: r.url }, type: { value: r.type } });
+          return changed;
+        }).catch(() => r));
+      });
+    },
+    'json-prune-xhr-response'(paths, needed, ...extra) {
+      const run = pruner(paths, needed), what = options(extra).propsToMatch, ok = what ? requestMatcher(what) : () => true, watched = new WeakSet();
+      wrap(XMLHttpRequest.prototype, 'open', (fn, self, args) => {
+        if (ok({ method: args[0], url: String(args[1]) })) watched.add(self); else watched.delete(self);
+        return Reflect.apply(fn, self, args);
+      });
+      for (const name of ['response', 'responseText']) {
+        const old = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, name);
+        Object.defineProperty(XMLHttpRequest.prototype, name, {
+          ...old,
+          get() {
+            const v = old.get.call(this);
+            if (this.readyState !== 4 || !watched.has(this)) return v;
+            if (typeof v !== 'string') return run(v);
+            try { return JSON.stringify(run(JSON.parse(v))); } catch { return v; }
+          },
+        });
+      }
+    },
+    'noeval-if'(needle) { const ok = matcher(needle); wrap(window, 'eval', (fn, self, args) => (needle && ok(String(args[0])) ? undefined : Reflect.apply(fn, self, args))); },
+    noeval() { wrap(window, 'eval', noop); },
+    'set-local-storage-item': (k, v) => store(localStorage, k, v),
+    'set-session-storage-item': (k, v) => store(sessionStorage, k, v),
+    'trusted-set-local-storage-item': (k, v) => store(localStorage, k, v, true),
+    'trusted-set-session-storage-item': (k, v) => store(sessionStorage, k, v, true),
+    'set-cookie': (name, value, path) => cookie(name, value, path),
+    'trusted-set-cookie': (name, value, age, path) => cookie(name, value, path, true, age),
+    'remove-cookie'(needle) {
+      const re = pattern(needle);
+      const run = () => {
+        for (const pair of document.cookie.split(';')) {
+          const name = pair.split('=')[0].trim();
+          if (!name || !re.test(name)) continue;
+          const parts = location.hostname.split('.');
+          for (const domain of ['', ...parts.slice(0, -1).map((_, i) => '; domain=.' + parts.slice(i).join('.'))]) {
+            document.cookie = `${name}=; max-age=0; path=/${domain}`;
+          }
+        }
+      };
+      run();
+      addEventListener('beforeunload', run);
+    },
+    'remove-attr'(names, selector, when = '') {
+      const list = names.split(/\s*\|\s*/);
+      whenReady(() => each(selector || list.map((n) => `[${n}]`).join(), (el) => list.forEach((n) => el.removeAttribute(n))), !/complete/.test(when));
+    },
+    'remove-class'(names, selector, when = '') {
+      const list = names.split(/\s*\|\s*/);
+      whenReady(() => each(selector || list.map((n) => '.' + CSS.escape(n)).join(), (el) => el.classList.remove(...list)), !/complete/.test(when));
+    },
+    'set-attr'(selector, name, value = '') {
+      if (/^on|^srcdoc$/i.test(name) || !/^(?:|true|false|\d{1,5}|\[[\w-]+\])$/.test(value)) return;
+      whenReady(() => each(selector, (el) => { const v = value[0] === '[' ? el.getAttribute(value.slice(1, -1)) : value; if (v !== null && el.getAttribute(name) !== v) el.setAttribute(name, v); }));
+    },
+    'href-sanitizer'(selector, from = 'text') {
+      const read = from[0] === '?' && !from.includes(' ') ? (a) => new URL(a.href).searchParams.get(from.slice(1))
+        : /^\[[\w-]+\]$/.test(from) ? (a) => a.getAttribute(from.slice(1, -1)) : from === 'text' ? (a) => a.textContent.trim() : null;
+      if (!read) return;
+      whenReady(() => each(selector, (a) => { try { const u = new URL(read(a)); if (u.protocol === 'https:' && a.href !== u.href) a.href = u.href; } catch { /* no address there */ } }));
+    },
+    nowebrtc() {
+      for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+        if (!window[name]) continue;
+        const Fake = function () {};
+        Object.assign(Fake.prototype, { close: noop, createDataChannel: noop, createOffer: () => new Promise(noop), setRemoteDescription: noop, addEventListener: noop, toString: () => '[object RTCPeerConnection]' });
+        window[name] = Fake;
+      }
+    },
+    'popads-dummy'() { for (const name of ['PopAds', 'popns']) { delete window[name]; Object.defineProperty(window, name, { value: {} }); } },
+    'popads.net'() { for (const name of ['PopAds', 'popns']) S['abort-on-property-write'](name); },
+    nofab() {
+      const Fab = function () { const run = (f) => { if (typeof f === 'function') setTimeout(f, 1); return this; }; Object.assign(this, { check: () => true, clearEvent: noop, emitEvent: noop, setOption: noop, options: {}, onDetected: () => this, onNotDetected: run, on: (hit, f) => (hit ? this : run(f)) }); };
+      for (const name of ['FuckAdBlock', 'BlockAdBlock', 'SniffAdBlock']) Object.defineProperty(window, name, { value: Fab });
+      for (const name of ['fuckAdBlock', 'blockAdBlock', 'sniffAdBlock']) Object.defineProperty(window, name, { value: new Fab() });
+    },
+    'trusted-suppress-native-method'(path, signature = '', how = 'abort', stack = '') {
+      const [owner, name] = resolve(path);
+      const args_ = signature.split(/\s*\|\s*/).map((p) => (p === '' ? null : pattern(p.replace(/^(["'])(.*)\1$/, '$2')))), from = pattern(stack);
+      wrap(owner, name, (fn, self, args) => {
+        const hit = args_.length <= Math.max(1, args.length) && args_.every((re, i) => !re || re.test(typeof args[i] === 'object' && args[i] ? source(args[i]) : String(args[i])));
+        if (!hit || (stack && !from.test(new Error().stack))) return Reflect.apply(fn, self, args);
+        if (how === 'prevent') return undefined;
+        return stop();
+      });
+    },
+    'trusted-prevent-dom-bypass'(path, prop) {
+      const [owner, name] = resolve(path);
+      wrap(owner, name, (fn, self, args) => {
+        const frames = args.filter((a) => a instanceof HTMLElement);
+        const result = Reflect.apply(fn, self, args);
+        for (const el of frames) {
+          try {
+            if (String(el.contentWindow) !== '[object Window]' || !/^(about:blank)?$/.test(el.getAttribute('src') ?? '')) continue;
+            if (prop) { const [o, n] = resolve(prop); let w = el.contentWindow; for (const p of prop.split('.').slice(0, -1)) w = w[p]; w[n] = o[n]; }
+            else Object.defineProperty(el, 'contentWindow', { value: window });
+          } catch { /* another site */ }
+        }
+        return result;
+      });
+    },
+  };
+
+  // ---------- Run the rules of this site ----------
+
+  const parts = location.hostname.split('.'), keys = [];
+  for (let i = 0; i < parts.length; i++) {
+    const s = parts.slice(i);
+    keys.push(s.join('.'));
+    if (s.length > 1) keys.push(s.slice(0, -1).join('.') + '.*');
+    if (s.length > 2) keys.push(s.slice(0, -2).join('.') + '.*');
+  }
+  const own = (map) => keys.flatMap((k) => (Object.hasOwn(map, k) ? map[k] : []));
+  const never = new Set(own(EXCEPT));
+  if (never.has(-1)) return;
+  for (const i of new Set(own(HOSTS))) {
+    if (never.has(i)) continue;
+    const [name, ...args] = RULES[i];
+    try { S[name](...args); } catch { /* the other rules still work */ }
+  }
+})();

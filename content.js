@@ -76,92 +76,108 @@
   }
   if (window === window.top) for (const ms of [1500, 4000, 8000]) setTimeout(() => requestIdleCallback(removeWall), ms);
 
-  const seen = new Set();
-  const seenClassLists = new Set(); // identical class="..." values are parsed once
+  // Everything is reported once. Raw values are remembered, so a repeated one costs a single lookup.
+  const ids = new Set(), classLists = new Set(), classes = new Set(), tags = new Set();
+  const attrs = new Set(COMMON_ATTRS), hosts = new Set([location.hostname]);
+  let count = 0;
   let fresh = [];
   let roots = [];
 
+  function isNew(set, value) {
+    if (set.has(value)) return false;
+    set.add(value);
+    return true;
+  }
   function note(token) {
-    if (seen.has(token)) return;
-    seen.add(token);
     fresh.push(token);
+    count++;
   }
   function collect(el) {
-    const id = el.getAttribute('id');
-    if (id) note('#' + id);
-    const cls = el.getAttribute('class');
-    if (cls && !seenClassLists.has(cls)) {
-      seenClassLists.add(cls);
-      for (const c of el.classList) note('.' + c);
-    }
     const tag = el.localName;
-    const href = tag === 'a' ? el.getAttribute('href') : null;
-    if (tag === 'a') {
-      if (href && href.includes('//') && el.hostname !== location.hostname) note('@' + el.hostname);
-    } else if (tag.includes('-')) note('<' + tag);
-    if (el.attributes.length > (id ? 1 : 0) + (cls ? 1 : 0) + (href ? 1 : 0)) {
-      for (const name of el.getAttributeNames()) if (!COMMON_ATTRS.has(name)) note('[' + name);
+    if (isNew(tags, tag) && tag.includes('-')) note('<' + tag);
+    if (!el.hasAttributes()) return;
+    for (const name of el.getAttributeNames()) {
+      if (name === 'class') {
+        const value = el.getAttribute('class');
+        if (value && isNew(classLists, value)) {
+          for (const c of value.split(/[ \t\n\f\r]+/)) if (c && isNew(classes, c)) note('.' + c);
+        }
+      } else if (name === 'id') {
+        const id = el.getAttribute('id');
+        if (id && isNew(ids, id)) note('#' + id);
+      } else if (name === 'href') {
+        if (tag === 'a' && el.getAttribute('href').includes('//') && isNew(hosts, el.hostname)) note('@' + el.hostname);
+      } else if (isNew(attrs, name)) note('[' + name);
     }
   }
 
-  // The page is scanned while the browser is idle, in short slices, to avoid jank.
+  // Long pages are scanned in short slices, to avoid jank.
   const SLICE_MS = 8;
-  let work = []; // element lists that are still to be scanned
-  let pos = 0;
+  let work = []; // roots or lists of elements that are still to be scanned
+  let walker = null; // position in the first of them
   let scheduled = false;
 
   function schedule() {
     if (scheduled) return;
     scheduled = true;
-    requestIdleCallback(run, { timeout: 250 });
+    requestIdleCallback(run, { timeout: 100 });
+  }
+  const walk = (root) => {
+    if (root.nodeType === Node.ELEMENT_NODE) collect(root);
+    return document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  };
+  // Continues where it stopped, also when the page has grown in the meantime. Returns false if time is up.
+  function advance(end) {
+    for (let n = 1; walker.nextNode(); n++) {
+      collect(walker.currentNode);
+      if (n % 128 === 0 && performance.now() > end) return false;
+    }
+    return true;
   }
   function run() {
     scheduled = false;
     if (stopped) return;
     if (roots.length) {
       // Many small insertions are cheaper to handle in one pass.
-      if (roots.length > 200) { work = [document.getElementsByTagName('*')]; pos = 0; }
-      else for (const n of roots) {
-        collect(n);
-        if (n.firstElementChild) work.push(n.getElementsByTagName('*'));
-      }
+      if (roots.length > 200) { work = [document]; walker = null; } else work.push(...roots);
       roots = [];
     }
     const end = performance.now() + SLICE_MS;
     while (work.length) {
-      const list = work[0];
-      for (let el; (el = list[pos]); ) {
-        collect(el);
-        if (++pos % 128 === 0 && performance.now() > end) { flush(); schedule(); return; }
-      }
+      walker ??= walk(work[0]);
+      if (!advance(end)) { flush(); schedule(); return; }
       work.shift();
-      pos = 0;
+      walker = null;
     }
     flush();
-    if (seen.size > MAX_TOKENS) observer?.disconnect();
-    if (seenClassLists.size > MAX_TOKENS) seenClassLists.clear();
+    if (count > MAX_TOKENS) observer?.disconnect();
+    if (classLists.size > MAX_TOKENS) classLists.clear();
+  }
+  function scanAll() {
+    work = [document];
+    schedule();
   }
   function flush() {
     if (fresh.length) send(fresh);
     fresh = [];
   }
-  function scanAll() {
-    work = [document.getElementsByTagName('*')];
-    pos = 0;
-    schedule();
-  }
 
   function watch() {
-    scanAll();
     if (stopped) return;
     observer = new MutationObserver((records) => {
       for (const r of records) {
         if (r.type === 'attributes') noteChange(r.target, r.attributeName);
-        else for (const n of r.addedNodes) if (n.nodeType === Node.ELEMENT_NODE) roots.push(n);
+        else {
+          for (const n of r.addedNodes) if (n.nodeType === Node.ELEMENT_NODE) roots.push(n);
+          // The place where the scan has stopped was moved or removed: start this part again.
+          if (walker) for (const n of r.removedNodes) if (n.contains(walker.currentNode)) walker.currentNode = walker.root;
+        }
       }
       if (roots.length) schedule();
     });
     observer.observe(document, { childList: true, subtree: true, attributeFilter: ['class', 'id'] });
+    walker = null;
+    scanAll(); // the whole page once more: scripts may have added something above the place reached so far
   }
 
   // A box may become an ad later, when the page changes its class or id. Values that are already known
@@ -170,19 +186,29 @@
   let changeTimer;
   function noteChange(el, attribute) {
     const value = el.getAttribute(attribute);
-    if (!value || (attribute === 'id' ? seen.has('#' + value) : seenClassLists.has(value))) return;
+    if (!value || (attribute === 'id' ? ids : classLists).has(value)) return;
     changed.add(el);
     changeTimer ??= setTimeout(() => {
       changeTimer = undefined;
-      work.push([...changed]);
+      for (const box of changed) collect(box);
       changed = new Set();
-      schedule();
+      flush();
     }, 100);
   }
 
   if (document.readyState === 'loading') {
-    // The page is slow to load: do the first pass without waiting for the end.
-    const early = setTimeout(scanAll, 200);
-    document.addEventListener('DOMContentLoaded', () => { clearTimeout(early); watch(); }, { once: true });
+    // The page is still arriving: look through each new part, then once more through the whole page.
+    // Only in idle moments, so a page that arrives at once is not held up.
+    let timer;
+    const later = (ms) => { timer = setTimeout(() => requestIdleCallback(next, { timeout: 200 }), ms); };
+    function next() {
+      if (stopped || observer) return;
+      walker ??= walk(document);
+      advance(performance.now() + SLICE_MS / 2);
+      flush();
+      later(60);
+    }
+    later(20);
+    document.addEventListener('DOMContentLoaded', () => { clearTimeout(timer); watch(); }, { once: true });
   } else watch();
 })();

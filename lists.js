@@ -170,10 +170,23 @@ function preprocess(text) {
 }
 const linesOf = (text) => new Set(preprocess(text).split(/\r?\n/).map((l) => l.trim()));
 
+// Long work is done in short pieces, so that pages opened meanwhile get their answers at once.
+const PIECE_MS = 12;
+let pieceEnd = 0;
+async function breathe() {
+  if (performance.now() < pieceEnd) return;
+  await new Promise((r) => setTimeout(r));
+  pieceEnd = performance.now() + PIECE_MS;
+}
+
 // boost raises the priority of all rules, so the user's filters win over the lists.
 // Lines that also occur in the texts of skip are left out.
 async function convertLists(texts, boost = 0, skip = []) {
-  const sources = texts.map(linesOf);
+  const sources = [];
+  for (const text of texts) {
+    await breathe();
+    sources.push(linesOf(text));
+  }
   const skipped = new Set((skip ?? []).flatMap((t) => [...linesOf(t)]));
   // "rule$badfilter" cancels the same rule in any of the lists.
   for (const lines of sources) {
@@ -302,9 +315,11 @@ async function convertLists(texts, boost = 0, skip = []) {
     return true;
   }
 
+  let n = 0;
   for (const lines of sources) {
     const rules = [], merged = new Map();
     for (const line of lines) {
+      if (++n % 200 === 0) await breathe();
       if (!line || skipped.has(line) || line[0] === '!' || line[0] === '[' || /^#(\s|$)/.test(line)) continue;
       const m = SEPARATOR.exec(line);
       const used = m && line[0] === '/' ? false // rules for sites matched by a regular expression
@@ -316,9 +331,10 @@ async function convertLists(texts, boost = 0, skip = []) {
       const [action, priority, cond] = JSON.parse(key);
       rules.push({ priority, action, condition: { ...Object.fromEntries(cond), requestDomains: uniq(hosts) } });
     }
-    all.push(...rules);
+    for (const rule of rules) all.push(rule);
   }
 
+  await breathe();
   const index = new Map(), always = [];
   for (const sel of generic) {
     if (globalExcept.has(sel)) continue;
@@ -326,14 +342,17 @@ async function convertLists(texts, boost = 0, skip = []) {
     if (token) add(index, token, sel);
     else always.push(sel);
   }
+  // A subdomain is not needed next to its parent, unless an exception has removed that parent.
+  const popupHosts = new Set([...popups].filter((d) => !popupAllow.has(d)));
   const lists = (map, drop) => Object.fromEntries(
     [...map].map(([k, v]) => [k, uniq([...v].filter((s) => !drop?.has(s)))]));
   const good = await dropBadRegex(all);
+  const compact = await compactRules(good);
   for (const rule of good) regexLines.delete(rule);
   for (const line of regexLines.values()) rejected.add(line);
   return {
     rejected,
-    rules: good.map((r) => (boost ? { ...r, priority: r.priority + boost } : r)),
+    rules: compact.map((r) => (boost ? { ...r, priority: r.priority + boost } : r)),
     cosmetic: {
       globalExcept: uniq(globalExcept),
       index: lists(index),
@@ -342,9 +361,51 @@ async function convertLists(texts, boost = 0, skip = []) {
       except: lists(excepts),
       noHide: uniq(noHide),
       noGeneric: uniq(noGeneric),
-      popups: uniq([...popups].filter((d) => !popupAllow.has(d))),
+      popups: uniq([...popupHosts].filter((d) => !parentIn(d, popupHosts))),
     },
   };
+}
+
+// Is a parent of this domain in the set? A rule for example.com also covers a.example.com.
+function parentIn(host, set) {
+  for (let i = host.indexOf('.'); i >= 0; i = host.indexOf('.', i + 1)) if (set.has(host.slice(i + 1))) return true;
+  return false;
+}
+const covered = (host, set) => set.has(host) || parentIn(host, set);
+
+// Different lists name the same domains. The result blocks exactly the same requests with fewer rules:
+// - rules that differ only in their domains become one, without repeated domains and subdomains
+// - rules for a part of a domain are dropped when the whole domain is blocked anyway
+async function compactRules(rules) {
+  const single = [], merged = new Map();
+  for (const rule of rules) {
+    const { requestDomains, ...cond } = rule.condition;
+    if (!requestDomains) { single.push(rule); continue; }
+    const key = JSON.stringify([rule.action, rule.priority, Object.entries(cond).sort(([a], [b]) => (a < b ? -1 : 1))]);
+    if (!merged.has(key)) merged.set(key, { rule, cond, hosts: new Set() });
+    for (const d of requestDomains) merged.get(key).hosts.add(d);
+    await breathe();
+  }
+  const whole = new Map(); // priority -> domains that are blocked without any conditions
+  for (const { rule, cond, hosts } of merged.values()) {
+    if (rule.action.type === 'block' && !Object.keys(cond).length) whole.set(rule.priority, hosts);
+  }
+  // Rules without conditions never apply to pages themselves, only to what pages load.
+  const useless = (rule, host) => rule.action.type === 'block' && whole.has(rule.priority) && covered(host, whole.get(rule.priority))
+    && !rule.condition.resourceTypes?.includes('main_frame')
+    && (!rule.condition.excludedResourceTypes || rule.condition.excludedResourceTypes.includes('main_frame'));
+  const out = [];
+  for (const { rule, cond, hosts } of merged.values()) {
+    const keep = [...hosts].filter((d) => !parentIn(d, hosts) && !(Object.keys(cond).length && useless(rule, d)));
+    await breathe();
+    if (keep.length) out.push({ ...rule, condition: { ...cond, requestDomains: keep.sort() } });
+    await breathe();
+  }
+  for (const rule of single) {
+    const host = /^\|\|([a-z0-9_-]+(?:\.[a-z0-9_-]+)+)[/^:?]/.exec(rule.condition.urlFilter ?? '')?.[1];
+    if (!host || !useless(rule, host)) out.push(rule);
+  }
+  return out;
 }
 
 // Chromium supports a limited regular expression syntax and at most 1000 such rules.

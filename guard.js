@@ -67,10 +67,6 @@ async function judgeOpened(sourceId, open) {
   if ((besideLink || second) && await guarded(from)) await closeTab(open.tabId);
 }
 
-const isAdHost = async (host) => {
-  const popups = await loadPopups();
-  return hostKeys(host).some((k) => popups.has(k));
-};
 // Asked while the old page is still there: did the user touch it in the last seconds?
 async function askIfIdle(tabId, host) {
   if (!await isAdHost(host)) return false;

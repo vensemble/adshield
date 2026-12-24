@@ -110,5 +110,9 @@ animevost.org,vost.pw##.batre:has([id^="yandex_rtb_"])
 animevost.org,vost.pw##div[class^="headbgnew"]:style(height: 53px !important; background: none !important; margin-top: 10px !important;)
 animevost.org,vost.pw##div[class^="headbgnew"] div.menu:style(top: 0 !important;)
 
+! ---------- Twitch: two decoys that look for ad blockers. The ads themselves are handled by twitch.js and twitch.css ----------
+||amazon-adsystem.com/x/px/TWILIGHT_BLOCKER_PROBE$image,redirect=1x1.gif,domain=twitch.tv
+twitch.tv#@#.stream-display-ad__wrapper
+
 ! ---------- Test page: a drawing of a redirect warning, not a real redirect ----------
 tryblock.org##.redirect-test

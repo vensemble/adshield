@@ -127,6 +127,36 @@
     };
   }
 
+  // The part of the JSONPath syntax of uBlock Origin that YouTube needs. '[?.a.b*="text"]' is a condition (also == and =/regular expression/),
+  // '.a' goes one level down, and the end says what to do: '+={...}' adds values, '=repl({"regex":...,"replacement":...})' changes a text.
+  function editor(query) {
+    const steps = [];
+    let rest = query, m;
+    while (!(m = /^(?:\+=(\{.*\})|=repl\((\{.*\})\))$/s.exec(rest))) {
+      if ((m = /^\[\?((?:\.\w+)+)(?:(\*=|==|=)("[^"]*"|\/(?:[^/\\]|\\.)+\/))?\]/.exec(rest))) {
+        const [, path, how, raw] = m;
+        const value = how && (raw[0] === '"' ? JSON.parse(raw) : pattern(raw));
+        const ok = !how ? (v) => v !== undefined : how === '==' ? (v) => v === value
+          : how === '*=' ? (v) => typeof v === 'string' && v.includes(value) : (v) => typeof v === 'string' && value.test(v);
+        const names = path.slice(1).split('.');
+        steps.push({ test: (o) => ok(names.reduce((x, k) => x?.[k], o)) });
+      } else if ((m = /^\.(\w+)/.exec(rest))) steps.push({ name: m[1] });
+      else throw new Error('unknown syntax');
+      rest = rest.slice(m[0].length);
+    }
+    const add = m[1] && JSON.parse(m[1]), change = m[2] && JSON.parse(m[2]);
+    const re = change && new RegExp(/^\/(.+)\/$/s.exec(change.regex)?.[1] ?? change.regex);
+    return (o) => {
+      let owner, name, now = o;
+      for (const step of steps) {
+        if (!isObject(now)) return;
+        if (step.test) { if (!step.test(now)) return; } else { owner = now; name = step.name; now = now[name]; }
+      }
+      if (add && isObject(now)) Object.assign(now, structuredClone(add));
+      else if (change && owner && typeof now === 'string') owner[name] = now.replace(re, change.replacement);
+    };
+  }
+
   // 'text method:POST': every part must match the request.
   function requestMatcher(text = '') {
     const parts = text.split(/\s+/).filter(Boolean).map((p) => {
@@ -348,6 +378,13 @@
           },
         });
       }
+    },
+    'trusted-edit-inbound-object'(path, index, query) {
+      const [owner, name] = resolve(path), change = editor(query);
+      wrap(owner, name, (fn, self, args) => {
+        if (isObject(args[index])) { try { change(args[index]); } catch { /* a frozen object stays as it is */ } }
+        return Reflect.apply(fn, self, args);
+      });
     },
     'noeval-if'(needle) { const ok = matcher(needle); wrap(window, 'eval', (fn, self, args) => (needle && ok(String(args[0])) ? undefined : Reflect.apply(fn, self, args))); },
     noeval() { wrap(window, 'eval', noop); },

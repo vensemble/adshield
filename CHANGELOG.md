@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.1.0
+
+Smaller and faster, with the same protection: the old and the new version made the same decision for each of 54,251 test requests.
+
+### Size
+- The extension takes 3.6 MB instead of 16.7 MB, and the browser no longer builds an index of about 10 MB next to it
+- Data in the browser profile: 13.3 MB instead of 20.9 MB
+- Domains named by several lists are kept once, also across ads, trackers and pop-ups, and rules for a part of a blocked domain are left out
+- The built-in lists are compressed, and the code of the site fixes is stored once instead of 24 times
+
+### Speed
+Median times on one computer, 3.0.3 → 3.1.0:
+- Hiding an ad on a page that is still arriving: 220 → 40 ms. Pages are now searched while they load
+- Script time on a heavy page with 6,000 elements and 8 frames: 25 → 17 ms. The load time of that page is the same
+- Memory of the background worker: 5.5 → 3.3 MB
+- Weekly list updates no longer hold up open pages: the work is split into pieces of up to 85 ms. Before, single steps took up to 540 ms. Handing the finished rules to the browser still takes one step of about 0.3 s
+
+### Requirements
+- Chromium 121 or newer: version 120 does not accept this many rules
+
 ## 3.0.3
 
 - **Hide YouTube Shorts** now works at once in YouTube tabs that are already open. Before, Shorts stayed there until the page was reloaded, although the switch was on

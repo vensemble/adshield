@@ -7,7 +7,7 @@
 [![Release](https://img.shields.io/github/v/release/vensemble/adshield?style=for-the-badge&label=release&color=0f766e)](https://github.com/vensemble/adshield/releases/latest)
 [![Blocking test](https://img.shields.io/github/actions/workflow/status/vensemble/adshield/adblock-test.yml?branch=main&style=for-the-badge&label=blocking%20test)](https://github.com/vensemble/adshield/actions/workflows/adblock-test.yml)
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-0f766e?style=for-the-badge)
-![Chromium 120+](https://img.shields.io/badge/Chromium-120%2B-0f766e?style=for-the-badge&logo=googlechrome&logoColor=white)
+![Chromium 121+](https://img.shields.io/badge/Chromium-121%2B-0f766e?style=for-the-badge&logo=googlechrome&logoColor=white)
 [![License](https://img.shields.io/badge/license-GPL--3.0-2dbfae?style=for-the-badge)](LICENSE)
 
 ### Pages without ads, trackers and cookie pop-ups. No account, no telemetry.
@@ -110,7 +110,7 @@ Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **
 
 **Updating:** replace the files in this folder with the new ones and press **Reload** on the AdShield card at `chrome://extensions`. Your settings stay.
 
-Tested in Chromium 159. It should work in other Chromium browsers, version 120 or newer.
+Tested in Chromium 159. It should work in other Chromium browsers, version 121 or newer.
 
 ### ⌨️ Keyboard shortcuts
 
@@ -173,13 +173,14 @@ flowchart LR
 | `content.js` | Finds what is on the page and asks for matching hiding rules |
 | `guard.js` | Protection from pop-up chains, tab swaps and redirect chains |
 | `procedural.js` | Filters that need more than CSS, such as `:has-text()` |
-| `scriptlets/` | Fixes for single sites, made from uBlock Origin filters |
+| `scriptlets/` | Fixes for single sites, made from uBlock Origin filters: rules in numbered files, code in `run.js` |
 | `filters/adshield.txt` | Our own small filter list |
 | `youtube.js` | Removes ads from the YouTube player |
 | `shorts.css` | Hides YouTube Shorts when the switch is on |
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty stand-ins for ad scripts |
-| `rules/`, `data/` | Built-in copy of the lists, used until fresh ones are downloaded |
+| `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded |
+| `rules/` | Rules of Strict mode and Clean links |
 | `tests/` | Automated blocking test |
 
 </details>

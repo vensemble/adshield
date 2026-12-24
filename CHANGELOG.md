@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.4.1
+
+A hotfix for YouTube. The next planned updates still come from January 5, 2027.
+
+- **YouTube: "Ad blockers are not allowed" window.** YouTube opens it after its page has found an ad blocker, and AdShield failed five of these checks. Ads are now removed only from real answers of the server, and the two requests that serve as a test get a harmless stand-in. The checks give the same results as in a browser without extensions
+- Should the window open anyway, it is closed and the video goes on
+- **Hide YouTube Shorts** works in all languages. The menu entry and the channel tab stayed where YouTube calls them something else than "Shorts", such as "YouTube Shorts" in Ukrainian
+
 ## 3.4.0
 
 The last update of 2026. The next ones come from January 5, 2027. Happy New Year!

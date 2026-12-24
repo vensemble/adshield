@@ -174,8 +174,10 @@
     });
     return (request) => parts.length > 0 && parts.every(([k, ok]) => ok(String(request[k] ?? '')));
   }
+  // Read past properties that a page puts on a request to pretend that it goes somewhere else.
+  const real = (request, name) => Object.getOwnPropertyDescriptor(Request.prototype, name).get.call(request);
   function fetchInfo([input, init]) {
-    const r = input instanceof Request ? input : { url: String(input) };
+    const r = input instanceof Request ? Object.fromEntries(['url', 'method', 'mode', 'credentials'].map((n) => [n, real(input, n)])) : { url: String(input) };
     return { url: r.url, method: init?.method ?? r.method ?? 'GET', body: init?.body, mode: init?.mode ?? r.mode, credentials: init?.credentials ?? r.credentials };
   }
   const BODIES = { emptyObj: '{}', emptyArr: '[]', emptyStr: '', '{}': '{}', '[]': '[]' };

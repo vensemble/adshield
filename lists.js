@@ -49,6 +49,7 @@ const METHODS = new Set(['connect', 'delete', 'get', 'head', 'options', 'patch',
 const STAND_INS = {
   noopjs: 'noop.js', 'noop.js': 'noop.js', noopcss: 'noop.css', 'noop.css': 'noop.css', nooptext: 'noop.txt', 'noop.txt': 'noop.txt',
   empty: 'noop.txt', noopframe: 'noop.html', 'noop.html': 'noop.html', '1x1.gif': '1x1.gif', '1x1-transparent.gif': '1x1.gif',
+  'ad_status.js': 'ad_status.js', // our own: for the player of YouTube
   '2x2.png': '1x1.gif', '2x2-transparent.png': '1x1.gif',
 };
 // A stronger rule wins. "important" rules win over every exception in the lists.

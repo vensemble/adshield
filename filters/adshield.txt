@@ -114,5 +114,8 @@ animevost.org,vost.pw##div[class^="headbgnew"] div.menu:style(top: 0 !important;
 ||amazon-adsystem.com/x/px/TWILIGHT_BLOCKER_PROBE$image,redirect=1x1.gif,domain=twitch.tv
 twitch.tv#@#.stream-display-ad__wrapper
 
+! ---------- YouTube: its player takes a missing script for an ad blocker. The rest is handled by youtube.js ----------
+||static.doubleclick.net/instream/ad_status.js$script,redirect=ad_status.js,domain=youtube.com|youtube-nocookie.com
+
 ! ---------- Test page: a drawing of a redirect warning, not a real redirect ----------
 tryblock.org##.redirect-test

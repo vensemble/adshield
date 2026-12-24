@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.2.0
+
+### Speed
+Median times on one computer, 3.1.0 → 3.2.0:
+- Turning protection off or on: about 505 → 4 ms. The browser switches one ready rule instead of rewriting all of them
+- Excluding a site: about 503 → 4 ms. The lasting rule is written half a minute later, so it does not hold up the page. Removing a saved exclusion still takes about half a second
+- Searching a page with many links: 4.0 → 2.9 ms for 9,000 elements. A repeated address is no longer parsed again
+- YouTube: the regular check for ads no longer searches the whole page when there is no player
+
+### License
+- Copyright notices in the code, and [NOTICE.md](NOTICE.md) with attribution terms under section 7 of the GPL
+- [TRADEMARKS.md](TRADEMARKS.md): forks need their own name and icon
+
 ## 3.1.0
 
 Smaller and faster, with the same protection: the old and the new version made the same decision for each of 54,251 test requests.

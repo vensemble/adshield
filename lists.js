@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
 // Downloads filter lists and converts them to declarativeNetRequest rules.
 

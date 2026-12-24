@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
 // Protection from pop-up chains, tab swapping and redirect chains. Part of the service worker.
 // Links that the user really clicked are reported by content.js; everything else was opened by a script.

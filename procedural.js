@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
 // Filters that CSS alone cannot express, such as "a box that contains the word Sponsored".
 // The function is inserted only into pages of sites that have such filters.

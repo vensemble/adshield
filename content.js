@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 // Collects the classes, ids, link domains and attributes used on the page;
 // the service worker hides the elements that belong to ads.
 (async () => {
@@ -77,7 +79,7 @@
   if (window === window.top) for (const ms of [1500, 4000, 8000]) setTimeout(() => requestIdleCallback(removeWall), ms);
 
   // Everything is reported once. Raw values are remembered, so a repeated one costs a single lookup.
-  const ids = new Set(), classLists = new Set(), classes = new Set(), tags = new Set();
+  const ids = new Set(), classLists = new Set(), links = new Set(), classes = new Set(), tags = new Set();
   const attrs = new Set(COMMON_ATTRS), hosts = new Set([location.hostname]);
   let count = 0;
   let fresh = [];
@@ -106,7 +108,9 @@
         const id = el.getAttribute('id');
         if (id && isNew(ids, id)) note('#' + id);
       } else if (name === 'href') {
-        if (tag === 'a' && el.getAttribute('href').includes('//') && isNew(hosts, el.hostname)) note('@' + el.hostname);
+        if (tag !== 'a') continue;
+        const value = el.getAttribute('href'); // el.hostname parses the address: only once for each
+        if (value.includes('//') && isNew(links, value) && isNew(hosts, el.hostname)) note('@' + el.hostname);
       } else if (isNew(attrs, name)) note('[' + name);
     }
   }
@@ -152,6 +156,7 @@
     flush();
     if (count > MAX_TOKENS) observer?.disconnect();
     if (classLists.size > MAX_TOKENS) classLists.clear();
+    if (links.size > MAX_TOKENS) links.clear();
   }
   function scanAll() {
     work = [document];

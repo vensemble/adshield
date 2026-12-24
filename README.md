@@ -180,7 +180,7 @@ flowchart LR
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty stand-ins for ad scripts |
 | `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded |
-| `rules/` | Rules of Strict mode and Clean links |
+| `rules/` | Rules of Strict mode and Clean links, and the switch that turns protection off |
 | `tests/` | Automated blocking test |
 
 </details>
@@ -244,7 +244,9 @@ AdShield stands on the work of filter list authors. The lists are converted to t
 
 ## 📄 License
 
-[GPL-3.0](LICENSE)
+Copyright (C) 2026 vensemble and AdShield contributors. The code is open under [GPL-3.0](LICENSE) with the additional terms in [NOTICE.md](NOTICE.md).
+
+Publishing a modified version? Keep the notices, link to this project, share your complete source code under the same license, and use your own name and icon: see [TRADEMARKS.md](TRADEMARKS.md).
 
 <div align="center">
 <br>

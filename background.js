@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
 importScripts('lists.js', 'procedural.js', 'scriptlets/sites.js', 'guard.js');
 
@@ -12,7 +14,8 @@ const DEFAULTS = {
 };
 const BADGE_COLOR = '#0f766e';
 const SITE_RULE = 1; // rule id for excluded sites
-const OFF_RULE = 2; // allows everything while protection is off
+const OLD_OFF_RULE = 2; // from earlier versions: now the ruleset "off" allows everything while protection is off
+const OFF_RULESET = 'off';
 const FIRST_LIST_RULE = 10;
 
 let settingsPromise;
@@ -450,32 +453,45 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
   }).catch(() => {});
 });
 
+// Changing one dynamic rule makes Chromium rewrite all of them, which takes a second or two.
+// Pages opened meanwhile wait as well. So a newly excluded site works at once through a session rule,
+// and the lasting rule is written half a minute later, when the page has long been reloaded.
+const siteState = (sites) => JSON.stringify({ sites });
+const siteRules = (sites) => (sites.length ? [{
+  id: SITE_RULE,
+  priority: 100,
+  action: { type: 'allowAllRequests' },
+  condition: { requestDomains: sites, resourceTypes: ['main_frame'] },
+}] : []);
+async function saveSites() {
+  const { sites } = await getSettings(); // read again: they may have changed while this was waiting
+  const { siteStamp } = await chrome.storage.local.get('siteStamp');
+  if (siteStamp !== siteState(sites)) {
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [SITE_RULE, OLD_OFF_RULE], addRules: siteRules(sites) });
+    await chrome.storage.local.set({ siteStamp: siteState(sites) });
+  }
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SITE_RULE] });
+}
+async function applySites(sites, siteStamp) {
+  const saved = siteStamp && JSON.parse(siteStamp).sites;
+  if (!saved || sites.length <= saved.length || !saved.every((d) => sites.includes(d))) return saveSites();
+  await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [SITE_RULE], addRules: siteRules(sites) });
+  await chrome.alarms.create('sites', { delayInMinutes: 0.5 }); // if the browser is closed earlier, its next start repeats this
+}
+
 async function apply() {
   const { enabled, sites, groups } = await getSettings();
   const { lists = {}, applied, appliedRules, customStamp = 0, siteStamp } = await chrome.storage.local.get(['lists', 'applied', 'appliedRules', 'customStamp', 'siteStamp']);
   const { version } = chrome.runtime.getManifest();
   const on = (g) => groups[g] ?? true;
 
-  // Even a single changed rule makes Chromium reread all of them (about half a second).
-  // Turning protection off adds one rule that allows everything: the lists stay in place, ready to be used again.
-  const siteState = JSON.stringify([enabled, sites]);
-  if (siteStamp !== siteState) {
-    const addRules = [];
-    if (sites.length) addRules.push({
-      id: SITE_RULE,
-      priority: 100,
-      action: { type: 'allowAllRequests' },
-      condition: { requestDomains: sites, resourceTypes: ['main_frame'] },
-    });
-    if (!enabled) addRules.push({
-      id: OFF_RULE,
-      priority: 100,
-      action: { type: 'allow' },
-      condition: { resourceTypes: Object.values(chrome.declarativeNetRequest.ResourceType) },
-    });
-    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: [SITE_RULE, OFF_RULE], addRules });
-    await chrome.storage.local.set({ siteStamp: siteState });
+  // Turning protection off enables one ready rule that allows everything: the lists stay in place, ready to be used again.
+  // The browser is asked, because an update of the extension resets its rulesets.
+  const isOff = (await chrome.declarativeNetRequest.getEnabledRulesets()).includes(OFF_RULESET);
+  if (isOff === enabled) {
+    await chrome.declarativeNetRequest.updateEnabledRulesets(enabled ? { disableRulesetIds: [OFF_RULESET] } : { enableRulesetIds: [OFF_RULESET] });
   }
+  await applySites(sites, siteStamp);
 
   // Rewriting thousands of rules is only needed when the lists or their selection changed.
   const downloaded = BASE.map((g) => lists[g]?.updated ?? 0);
@@ -763,6 +779,7 @@ async function schedule() {
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === 'lists') tryUpdate();
   if (a.name === 'resume') resumeIfDue().catch(() => {});
+  if (a.name === 'sites') serial(saveSites).catch(() => {});
 });
 
 chrome.runtime.onInstalled.addListener(() => {

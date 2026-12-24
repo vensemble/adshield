@@ -1,3 +1,5 @@
+// AdShield - https://github.com/vensemble/adshield
+// Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 // Runs in the YouTube page itself: removes ads from the player data.
 (() => {
   'use strict';
@@ -32,8 +34,9 @@
 
   // Fallback: if an ad still starts, skip it.
   let mutedByUs = false;
+  const players = document.getElementsByClassName('html5-video-player'); // live: the page is not searched every time
   setInterval(() => {
-    const player = document.querySelector('.html5-video-player');
+    const player = players[0];
     const video = player?.querySelector('video');
     if (!video) return;
     if (player.classList.contains('ad-showing')) {

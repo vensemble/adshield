@@ -11,6 +11,7 @@ If an ad is missed by EasyList itself, reporting it [to EasyList](https://github
 ## Code
 
 - Plain JavaScript, no dependencies.
+- Contributions are accepted under the license of the project: GPL-3.0 with the terms in [NOTICE.md](NOTICE.md).
 - Page speed comes first. Code in `content.js` runs on every page, so measure before and after a change.
 - Run the blocking test before opening a pull request:
 

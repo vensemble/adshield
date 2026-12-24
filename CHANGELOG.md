@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.5.0
 
 - **Hide YouTube Playables**, a switch on the Protection page, off by default. It removes the games from the YouTube home page, search and menu, in all languages and without a reload
 

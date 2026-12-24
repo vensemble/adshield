@@ -1,10 +1,15 @@
 // AdShield - https://github.com/vensemble/adshield
 // Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
-// Runs in the YouTube page itself and keeps ads out of the player, in four steps:
+// Runs in the YouTube page itself and keeps ads out of the player, in five steps:
 // 1. the player asks for videos without ads, so they start at once;
 // 2. ads that come anyway are removed from the answer. YouTube then holds the video back for a while;
 // 3. the rules from uBlock Origin (scriptlets/3.js) notice that and ask again in other ways;
-// 4. an ad that still starts is muted and skipped.
+// 4. an ad that still starts is muted and skipped;
+// 5. the "Ad blockers are not allowed" window is closed, should YouTube still open it.
+// YouTube opens that window only after its page has found an ad blocker. To find one, the page reads answers with
+// invented ads and looks whether the ads are gone. So only real answers of the server are changed here, never what
+// the page reads with JSON.parse or response.json() on its own.
+// The window itself must not be cut out of the answer: the answer is signed, and the video would show an error instead.
 (() => {
   'use strict';
   const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
@@ -72,8 +77,30 @@
     if (o.playerResponse) prune(o.playerResponse);
     return o;
   }
-  wrap(JSON, 'parse', (fn, self, args) => prune(Reflect.apply(fn, self, args)));
-  wrap(Response.prototype, 'json', (fn, self, args) => Reflect.apply(fn, self, args).then(prune));
+
+  const ANSWERS = /^https:\/\/[\w.-]+\.youtube(?:-nocookie)?\.com\/(?:youtubei\/v1\/(?:player|get_watch)|playlist|watch)(?:\?|$)/;
+  const TO_CHANGE = new RegExp(`"(?:${[...AD_KEYS, 'muteOnStart'].join('|')})"`);
+  // The page also asks for "data:" addresses and pretends that they belong to the server: the browser knows better.
+  const realUrl = Object.getOwnPropertyDescriptor(Response.prototype, 'url').get;
+  async function clean(response) {
+    if (!response.ok || !ANSWERS.test(realUrl.call(response))) return response;
+    try {
+      const text = await response.clone().text();
+      if (!TO_CHANGE.test(text)) return response;
+      const { status, statusText, headers, url, type } = response;
+      const changed = new Response(JSON.stringify(prune(JSON.parse(text))), { status, statusText, headers });
+      return Object.defineProperties(changed, { url: { value: url }, type: { value: type } });
+    } catch { return response; } // not JSON, or the request was cancelled
+  }
+  wrap(window, 'fetch', (fn, self, args) => Reflect.apply(fn, self, args).then(clean));
+
+  // The page also counts it as an ad blocker when the advertising id of Google cannot be loaded.
+  // It gets the answer of a visitor without an id, and nothing is sent to Google.
+  const NO_ID = `data:application/json,${encodeURIComponent(")]}'\n\n" + '{"id":"","type":4}')}`;
+  wrap(XMLHttpRequest.prototype, 'open', (fn, self, args) => {
+    if (/^(?:https:)?\/\/googleads\.g\.doubleclick\.net\/pagead\/id(?:\?|$)/.test(args[1])) args[1] = NO_ID;
+    return Reflect.apply(fn, self, args);
+  });
 
   let initial;
   try {
@@ -120,8 +147,19 @@
     }
   }
 
+  // ---------- 5. Closing the window about ad blockers ----------
+
+  const walls = document.getElementsByTagName('ytd-enforcement-message-view-model'); // live as well
+  function closeWall() {
+    const dialog = walls[0]?.closest('tp-yt-paper-dialog');
+    if (!dialog?.offsetHeight) return;
+    dialog.close?.(); // takes the dark layer away as well. Not removed: YouTube uses the same window again
+    document.getElementById('movie_player')?.playVideo?.();
+  }
+
   const players = document.getElementsByClassName('html5-video-player'); // live: the page is not searched every time
   setInterval(() => {
+    closeWall();
     const player = players[0];
     const video = player?.querySelector('video');
     if (!video) return;

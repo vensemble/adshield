@@ -1,4 +1,5 @@
 /* Hides Shorts on YouTube. Added to its pages only while the switch in the dashboard is on.
+   The menu entry and the tab of a channel have no address, only a title: these are all titles YouTube uses, by language.
    The attribute is set when the switch is turned off while the page is open. */
 html:not([data-adshield-shorts]) :is(
 ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
@@ -9,9 +10,10 @@ ytd-rich-item-renderer:has(a[href^="/shorts/"]),
 ytd-video-renderer:has(a[href^="/shorts/"]),
 ytd-grid-video-renderer:has(a[href^="/shorts/"]),
 ytd-compact-video-renderer:has(a[href^="/shorts/"]),
-ytd-guide-entry-renderer:has(a[title="Shorts"]),
+yt-lockup-view-model:has(a[href^="/shorts/"]),
+ytd-guide-entry-renderer:has(a:not([href]):is([title="Shorts"], [title="YouTube Shorts"], [title="Kortvideo's"], [title="Curts"], [title="Lühivideod"], [title="Ama-Short"], [title="Short"], [title="Video Fupi"], [title="Shorts-videoer"], [title="Kratki videoposnetki"], [title="Šorts"], [title="Šortsi"], [title="Кыска видеолор"], [title="Шортс"], [title="Шортси"], [title="Կարճ հոլովակներ"], [title="کوته\200c ویدیوها"], [title="მოკლე ვიდეოები"], [title="ショート"])),
 ytd-mini-guide-entry-renderer:has(a[href^="/shorts/"], a[title="Shorts"]),
-yt-tab-shape[tab-title="Shorts"],
+yt-tab-shape:is([tab-title="Shorts"], [tab-title="YouTube Shorts"], [tab-title="Kortvideo's"], [tab-title="Curts"], [tab-title="Lühivideod"], [tab-title="Ama-Short"], [tab-title="Short"], [tab-title="Video Fupi"], [tab-title="Shorts-videoer"], [tab-title="Kratki videoposnetki"], [tab-title="Šorts"], [tab-title="Šortsi"], [tab-title="Кыска видеолор"], [tab-title="Шортс"], [tab-title="Шортси"], [tab-title="Կարճ հոլովակներ"], [tab-title="کوته\200c ویدیوها"], [tab-title="მოკლე ვიდეოები"], [tab-title="ショート"]),
 ytm-reel-shelf-renderer,
 ytm-rich-section-renderer:has(a[href^="/shorts/"]),
 ytm-video-with-context-renderer:has(a[href^="/shorts/"]),

@@ -13,12 +13,13 @@ If an ad is missed by EasyList itself, reporting it [to EasyList](https://github
 - Plain JavaScript, no dependencies.
 - Contributions are accepted under the license of the project: GPL-3.0 with the terms in [NOTICE.md](NOTICE.md).
 - Page speed comes first. Code in `content.js` runs on every page, so measure before and after a change.
-- Run the blocking test before opening a pull request:
+- Run the blocking test and the privacy audit before opening a pull request:
 
 ```sh
 pip install playwright
 playwright install chromium
 python tests/adblock_test.py
+python tests/privacy_audit.py
 ```
 
 ## Translations

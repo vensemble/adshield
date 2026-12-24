@@ -24,4 +24,4 @@ These terms apply to the material written for AdShield by its copyright holder, 
 
 ## Third-party material
 
-The files in `data/` and `scriptlets/` contain or are made from filter lists by other authors, under their own licenses. They are listed in the Credits section of [README.md](README.md#-credits).
+The files in `data/` and `scriptlets/` contain or are made from filter lists by other authors, under their own licenses. They are listed in [README.md](README.md#-built-on-open-sources).

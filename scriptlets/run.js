@@ -36,6 +36,15 @@
     const fn = owner?.[name];
     if (typeof fn === 'function') owner[name] = new Proxy(fn, { apply });
   }
+  // Several rules for one function share a single wrapper: every further layer would slow down each call.
+  const shared = new Map();
+  function share(kind, path, rule, make) {
+    const key = `${kind} ${path}`, rules = shared.get(key);
+    if (rules) { rules.unshift(rule); return; } // the newest comes first, as if it were the outer layer
+    const own = [rule], [owner, name] = resolve(path);
+    shared.set(key, own);
+    wrap(owner, name, make(own));
+  }
   function resolve(path) {
     const parts = path.split('.');
     const name = parts.pop();
@@ -208,16 +217,19 @@
         node.textContent = node instanceof HTMLScriptElement ? scriptText(next) : next;
       } catch { /* protected by the page */ }
     };
+    // Only elements with this name are looked up inside of new parts. Text nodes are never found there.
+    const inside = nodeName[0] === '/' ? '*' : /^[a-z][\w-]*$/i.test(nodeName) ? nodeName : '';
+    const checkInside = (node) => { if (inside) node.querySelectorAll(inside).forEach(check); };
     // Scripts are changed after they are added and before they run.
     const observer = new MutationObserver((records) => {
       for (const r of records) for (const n of r.addedNodes) {
         check(n);
-        if (n.firstElementChild) n.querySelectorAll('*').forEach(check);
+        if (n.firstElementChild) checkInside(n);
       }
       if (left <= 0) observer.disconnect();
     });
     observer.observe(document, { childList: true, subtree: true });
-    document.querySelectorAll('*').forEach(check);
+    checkInside(document);
   }
   const STORED = /^(?:|undefined|null|true|false|yes|no|on|off|accept(?:ed)?|reject(?:ed)?|den(?:y|ied)|allow(?:ed)?|necessary|required|essential|ok|closed?|hide|hidden|done|dismiss(?:ed)?|\{\}|\[\]|emptyObj|emptyArr|\$remove\$|-?\d{1,5})$/i;
   const stamp = (v) => String(v).replace('$now$', Date.now()).replace('$currentDate$', Date()).replace('$currentISODate$', new Date().toISOString());
@@ -380,9 +392,8 @@
       }
     },
     'trusted-edit-inbound-object'(path, index, query) {
-      const [owner, name] = resolve(path), change = editor(query);
-      wrap(owner, name, (fn, self, args) => {
-        if (isObject(args[index])) { try { change(args[index]); } catch { /* a frozen object stays as it is */ } }
+      share('edit', path, [index, editor(query)], (rules) => (fn, self, args) => {
+        for (const [i, change] of rules) if (isObject(args[i])) { try { change(args[i]); } catch { /* a frozen object stays as it is */ } }
         return Reflect.apply(fn, self, args);
       });
     },
@@ -453,12 +464,11 @@
       });
     },
     'trusted-prevent-dom-bypass'(path, prop) {
-      const [owner, name] = resolve(path);
-      wrap(owner, name, (fn, self, args) => {
-        const frames = args.filter((a) => a instanceof HTMLElement);
+      share('frame', path, prop, (props) => (fn, self, args) => {
         const result = Reflect.apply(fn, self, args);
-        for (const el of frames) {
-          try {
+        for (const el of args) {
+          if (!(el instanceof HTMLElement) || !el.contentWindow) continue; // almost always: not a frame
+          for (const prop of props.toReversed()) try {
             if (String(el.contentWindow) !== '[object Window]' || !/^(about:blank)?$/.test(el.getAttribute('src') ?? '')) continue;
             if (prop) { const [o, n] = resolve(prop); let w = el.contentWindow; for (const p of prop.split('.').slice(0, -1)) w = w[p]; w[n] = o[n]; }
             else Object.defineProperty(el, 'contentWindow', { value: window });

@@ -19,7 +19,10 @@ const GROUP_ICONS = {
   strict: '<path d="M13 2.500 5 13.500h6l-1 8 8-11h-6z"/>',
 };
 const GROUPS_SHOWN = Object.keys(GROUP_ICONS);
-const SHORTS_ICON = '<rect x="6" y="2.500" width="12" height="19" rx="3"/><path d="m10.500 9 4 3-4 3z"/>'; // only in the dashboard
+const YOUTUBE_ICONS = { // only in the dashboard, off by default
+  shorts: '<rect x="6" y="2.500" width="12" height="19" rx="3"/><path d="m10.500 9 4 3-4 3z"/>',
+  playables: '<rect x="2.500" y="6.500" width="19" height="11" rx="5.500"/><path d="M8 10v4M6 12h4M15 13.500v.01M17.500 10.500v.01"/>',
+};
 
 function svg(content, viewBox = '0 0 24 24', width = 20, height = 20) {
   const el = new DOMParser().parseFromString(

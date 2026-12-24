@@ -61,12 +61,12 @@ function drawChart(days) {
 
 // ---------- Parts that are built once and then only updated ----------
 
-const switches = [...GROUPS_SHOWN, 'shorts'].map((g) => {
+const switches = [...GROUPS_SHOWN, ...Object.keys(YOUTUBE_ICONS)].map((g) => {
   const input = el('input', { type: 'checkbox', onchange: () => run('set', { groups: { [g]: input.checked } }) });
   input.setAttribute('role', 'switch');
   const title = el('b'), hint = el('small');
   $('groups').append(el('label', { className: 'row' },
-    el('span', { className: 'badge' }, svg(GROUP_ICONS[g] ?? SHORTS_ICON)), el('span', { className: 'text' }, title, hint), input));
+    el('span', { className: 'badge' }, svg(GROUP_ICONS[g] ?? YOUTUBE_ICONS[g])), el('span', { className: 'text' }, title, hint), input));
   return { g, input, title, hint };
 });
 
@@ -171,7 +171,7 @@ async function render() {
   for (const { g, input, title, hint } of switches) {
     title.textContent = T(g);
     hint.textContent = T(g + 'Hint');
-    input.checked = s.groups[g] ?? g !== 'shorts';
+    input.checked = s.groups[g] ?? !(g in YOUTUBE_ICONS);
   }
   const core = Object.keys(LIST_URLS).map((g) => s.lists[g]);
   const failed = core.find((l) => l?.error);

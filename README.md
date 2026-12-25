@@ -5,6 +5,8 @@
 
 <img src="docs/banner.webp" alt="AdShield: a fast, private ad blocker for Chromium browsers" width="100%">
 
+<a href="https://chromewebstore.google.com/detail/adshield-%E2%80%94-ad-blocker/gmflflagkdipdnkgjphjnffhojcckoal"><img src="docs/web-store.png" alt="Now available: AdShield is in the Chrome Web Store. Install it in one click, updates arrive on their own" width="100%"></a>
+
 <br><br>
 
 [![Release](https://img.shields.io/github/v/release/vensemble/adshield?style=for-the-badge&label=release&color=0f766e)](https://github.com/vensemble/adshield/releases/latest)
@@ -13,7 +15,7 @@
 [![Copy check](https://img.shields.io/github/actions/workflow/status/vensemble/adshield/copy-check.yml?branch=main&style=for-the-badge&label=copy%20check)](https://github.com/vensemble/adshield/actions/workflows/copy-check.yml)
 <br>
 ![Price: free forever](https://img.shields.io/badge/price-free%20forever-2dbfae?style=for-the-badge)
-![Chrome Web Store: coming soon](https://img.shields.io/badge/Chrome%20Web%20Store-coming%20soon-2dbfae?style=for-the-badge&logo=googlechrome&logoColor=white)
+[![Chrome Web Store: available](https://img.shields.io/badge/Chrome%20Web%20Store-available-2dbfae?style=for-the-badge&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/adshield-%E2%80%94-ad-blocker/gmflflagkdipdnkgjphjnffhojcckoal)
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-0f766e?style=for-the-badge)
 [![License](https://img.shields.io/badge/license-GPL--3.0-2dbfae?style=for-the-badge)](LICENSE)
 
@@ -42,11 +44,6 @@ Ads inside live streams are replaced with the stream itself, without a reload. S
 
 The idea of the spare sessions comes from [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions): see [who made what](#-built-on-open-sources).
 
-<img src="docs/coming-soon.png" alt="Coming soon: AdShield in the Chrome Web Store, with one-click install and automatic updates" width="100%">
-
-> [!TIP]
-> No need to wait: you can [install AdShield from GitHub](#-install) today in about a minute.
-
 ## 💚 Free forever
 
 <img src="docs/free-forever.webp" alt="AdShield costs nothing, today and always: no subscription, no premium version, no trial, no paid features. If someone asks you to pay for it, do not send money and report it" width="100%">
@@ -61,7 +58,7 @@ If you want to thank the author, the most you will ever find here is a link for 
 > 2. Report the page or the extension where you found it, for example with **Report abuse** in the extension store.
 > 3. Tell us in an [issue](https://github.com/vensemble/adshield/issues), so that we can warn others.
 >
-> The only official place to get AdShield today is [this repository](https://github.com/vensemble/adshield/releases/latest).
+> There are only two official places to get AdShield: the [Chrome Web Store](https://chromewebstore.google.com/detail/adshield-%E2%80%94-ad-blocker/gmflflagkdipdnkgjphjnffhojcckoal) and [this repository](https://github.com/vensemble/adshield/releases/latest).
 
 AdShield will stay free and keep watch over your safety on the web. **Thank you for your support!** 💚
 
@@ -149,6 +146,17 @@ Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **
 
 ## 🚀 Install
 
+### 🛍️ From the Chrome Web Store (recommended)
+
+1. Open **[AdShield in the Chrome Web Store](https://chromewebstore.google.com/detail/adshield-%E2%80%94-ad-blocker/gmflflagkdipdnkgjphjnffhojcckoal)**.
+2. Click **Add to Chrome** and confirm.
+3. 🎉 Done! Pin AdShield to the toolbar. Updates arrive on their own.
+
+> [!NOTE]
+> Google reviews every version before it appears in the store, so the newest release can be on GitHub first.
+
+### 📦 From GitHub
+
 1. 📥 Download the `adshield` zip from the [latest release](https://github.com/vensemble/adshield/releases/latest) and unpack it into a permanent folder.
 2. 🧭 Open `chrome://extensions` in your browser.
 3. 🛠️ Turn on **Developer mode** in the top right corner.
@@ -156,9 +164,11 @@ Press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, or right-click and choose **
 5. 🎉 Done! Pin AdShield to the toolbar.
 
 > [!IMPORTANT]
-> Keep the folder where it is: the browser loads the extension from it.
+> For the GitHub version, keep the folder where it is: the browser loads the extension from it.
 
-**Updating:** replace the files in this folder with the new ones and press **Reload** on the AdShield card at `chrome://extensions`. Your settings stay.
+**Updating the GitHub version:** replace the files in this folder with the new ones and press **Reload** on the AdShield card at `chrome://extensions`. Your settings stay.
+
+### 🌐 Supported browsers
 
 Works in Chromium browsers, version 121 or newer. Tested in Chromium 161.
 

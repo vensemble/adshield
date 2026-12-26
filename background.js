@@ -108,8 +108,20 @@ const unfoldSites = (map) => Object.fromEntries(Object.entries(map).flatMap(([te
   const list = text.split('\n');
   return hosts.split(' ').map((h) => [h, list]);
 }));
+// All lists are read together on the first start, so the large file of domains is unpacked once and kept for a moment.
+let domainsPromise;
+function readDomains() {
+  if (!domainsPromise) {
+    const forget = () => { domainsPromise = undefined; };
+    domainsPromise = readPacked('domains');
+    domainsPromise.then(() => setTimeout(forget, 10000), forget);
+  }
+  return domainsPromise;
+}
 async function readBundled(name) {
-  const [data, domains] = await Promise.all([readPacked(name), readPacked('domains')]);
+  const data = await readPacked(name);
+  const needed = name === 'cosmetic' || data.some((r) => typeof r.condition.requestDomains === 'string');
+  const domains = needed ? await readDomains() : {};
   const pick = (user) => Object.entries(domains).flatMap(([users, ends]) => (users.includes(user)
     ? Object.entries(ends).flatMap(([end, text]) => unfoldNames(text).map((n) => `${n}.${end}`)) : []));
   if (name === 'cosmetic') {
@@ -453,8 +465,8 @@ async function fixSite(host) {
   const { enabled, sites, groups } = await getSettings();
   if (!enabled || !groups.ads || isAllowed(host, sites)) return;
   const id = 'site_' + host;
-  if ((await chrome.scripting.getRegisteredContentScripts({ ids: [id] })).length) return;
   const known = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id).filter((x) => x.startsWith('site_'));
+  if (known.includes(id)) return;
   if (known.length >= MAX_FIXED) await chrome.scripting.unregisterContentScripts({ ids: known });
   await chrome.scripting.registerContentScripts([
     pageScript(id, [`*://${host}/*`], files, sites, false), // visited addresses are never written to the disk

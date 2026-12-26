@@ -5,7 +5,12 @@
 const $ = (id) => document.getElementById(id);
 let lang = 'en';
 const T = (key, value) => translate(lang, key, value);
-const number = (n) => new Intl.NumberFormat(lang, n >= 1000000 ? { notation: 'compact', maximumFractionDigits: 1 } : {}).format(n);
+// Creating a formatter is slow, and the counters need one for every frame: each is made once.
+const formats = {};
+const number = (n) => {
+  const big = n >= 1000000;
+  return (formats[lang + big] ??= new Intl.NumberFormat(lang, big ? { notation: 'compact', maximumFractionDigits: 1 } : {})).format(n);
+};
 const ask = (type, data) => chrome.runtime.sendMessage({ ...data, type })
   .then((r) => r ?? { ok: false, error: 'no response' }, (e) => ({ ok: false, error: e.message }));
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };

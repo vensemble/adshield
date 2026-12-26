@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5.1
+
+- **New name in the store:** "AdShield AdBlocker – Block Ads, Trackers & Pop-ups", with a clearer description, so it is easier to find. In the menu and the dashboard it is still AdShield
+- **Faster first start.** The built-in lists are unpacked in about a quarter less time: the large file of domains, which several lists share, is read once instead of once for each list
+- **Less work on sites with a fix.** The browser is asked for its registered scripts once instead of twice
+- **Lighter counters in the menu.** Numbers are no longer formatted from scratch in every frame of the animation
+- The rules are exactly the same as in 3.5.0
+
 ## 3.5.0
 
 - **Hide YouTube Playables**, a switch on the Protection page, off by default. It removes the games from the YouTube home page, search and menu, in all languages and without a reload

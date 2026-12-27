@@ -1,8 +1,9 @@
 // Runs only on sites that need a fix and stops the scripts that insert ads or detect ad blockers.
-// The rules come from the numbered file inserted just before; no script of the page runs in between.
+// The rules come from the numbered file and common.js, inserted just before; no script of the page runs in between.
 (() => {
   'use strict';
-  const [RULES, HOSTS, EXCEPT] = globalThis.adshieldFix;
+  const [OWN, HOSTS, EXCEPT, COMMON] = globalThis.adshieldFix;
+  const RULES = [...OWN, ...COMMON];
   delete globalThis.adshieldFix;
 
   // ---------- Helpers ----------
@@ -490,7 +491,8 @@
     if (s.length > 1) keys.push(s.slice(0, -1).join('.') + '.*');
     if (s.length > 2) keys.push(s.slice(0, -2).join('.') + '.*');
   }
-  const own = (map) => keys.flatMap((k) => (Object.hasOwn(map, k) ? map[k] : []));
+  // Sites with the same rules stand together: ['a.com b.com', [numbers of the rules]].
+  const own = (groups) => keys.flatMap((k) => groups.flatMap(([sites, numbers]) => (` ${sites} `.includes(` ${k} `) ? numbers : [])));
   const never = new Set(own(EXCEPT));
   if (never.has(-1)) return;
   for (const i of new Set(own(HOSTS))) {

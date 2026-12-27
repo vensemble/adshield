@@ -20,7 +20,12 @@ pip install playwright
 playwright install chromium
 python tests/adblock_test.py
 python tests/privacy_audit.py
+python tests/features_test.py
 ```
+
+## Built-in lists and releases
+
+The files in `data/`, the numbered files in `scriptlets/`, `common.js` and `sites.js` are generated. Do not edit them: `python tools/build_lists.py` downloads the current lists and makes them again. `python tools/package.py` makes the zip files of a release.
 
 ## Translations
 

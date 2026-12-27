@@ -1,7 +1,7 @@
 // AdShield - https://github.com/vensemble/adshield
 // Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
 'use strict';
-importScripts('lists.js', 'procedural.js', 'scriptlets/sites.js', 'guard.js', 'ui/i18n.js');
+importScripts('lists.js', 'unpack.js', 'procedural.js', 'scriptlets/sites.js', 'guard.js', 'ui/i18n.js');
 
 const BASE = Object.keys(LIST_URLS); // built-in lists: ads, privacy, cookies, annoyances
 const GROUPS = [...BASE, 'subs', 'mine']; // plus subscribed lists and the user's own filters
@@ -90,48 +90,63 @@ function forgetData() {
   forgetHot();
 }
 
-// The bundled lists are compressed: they are read only until fresh ones have been downloaded.
-async function readPacked(name) {
-  const file = await fetch(chrome.runtime.getURL(`data/${name}.json.gz`));
-  return new Response(file.body.pipeThrough(new DecompressionStream('gzip'))).json();
+// The lists shipped with the extension are used until fresh ones have been downloaded, a few seconds after the installation.
+// They are read together on the first start, so each file is unpacked once and kept for a moment.
+const packed = new Map(); // name of a file -> promise of its text
+function readPacked(name) {
+  if (!packed.has(name)) {
+    const forget = () => packed.delete(name);
+    const text = fetch(chrome.runtime.getURL(`data/${name}.lzma`)).then((r) => r.arrayBuffer()).then(unpack);
+    packed.set(name, text);
+    text.then(() => setTimeout(forget, 10000), forget);
+  }
+  return packed.get(name);
 }
-// Most domains belong to several large lists, so they are kept once in domains.json.gz, sorted by who needs them:
-// a - blocked by "ads", p - blocked by "privacy", u - pop-up tabs. "ap" is needed by the first two.
-// They are grouped by their last part. A capital letter starts a name and tells how much of the previous one
-// it repeats (A - nothing, B - one letter): "AadsDhop" stands for "ads" and "adshop".
+// The files are made by tools/build_lists.py. domains: names needed by several lists are kept once, one line for each
+// combination of users and ending: "ap com ...". a - blocked by "ads", p - blocked by "privacy", u and v - pop-up tabs of the two.
+// A capital letter starts a name and tells how much of the previous one it repeats (A - nothing, B - one letter):
+// "AadsDhop" stands for "ads" and "adshop".
 function unfoldNames(text) {
   let last = '';
   return text.split(/(?=[A-Z])/).map((x) => (last = last.slice(0, x.charCodeAt(0) - 65) + x.slice(1)));
 }
-// Sites with the same selectors share one entry: { 'selector\nselector': 'site site' }.
-const unfoldSites = (map) => Object.fromEntries(Object.entries(map).flatMap(([text, hosts]) => {
-  const list = text.split('\n');
-  return hosts.split(' ').map((h) => [h, list]);
-}));
-// All lists are read together on the first start, so the large file of domains is unpacked once and kept for a moment.
-let domainsPromise;
-function readDomains() {
-  if (!domainsPromise) {
-    const forget = () => { domainsPromise = undefined; };
-    domainsPromise = readPacked('domains');
-    domainsPromise.then(() => setTimeout(forget, 10000), forget);
-  }
-  return domainsPromise;
+async function readDomains(user) {
+  return (await readPacked('domains')).split('\n').flatMap((line) => {
+    const [users, end, names] = line.split(' ');
+    return users.includes(user) ? unfoldNames(names).map((n) => `${n}.${end}`) : [];
+  });
 }
-async function readBundled(name) {
-  const data = await readPacked(name);
-  const needed = name === 'cosmetic' || data.some((r) => typeof r.condition.requestDomains === 'string');
-  const domains = needed ? await readDomains() : {};
-  const pick = (user) => Object.entries(domains).flatMap(([users, ends]) => (users.includes(user)
-    ? Object.entries(ends).flatMap(([end, text]) => unfoldNames(text).map((n) => `${n}.${end}`)) : []));
-  if (name === 'cosmetic') {
-    for (const c of Object.values(data)) {
-      c.index = Object.fromEntries(c.index.split('\n').filter(Boolean).map(readLine));
-      c.specific = unfoldSites(c.specific);
-      c.except = unfoldSites(c.except);
-    }
-    data.ads.popups = pick('u');
-  } else for (const { condition: c } of data) if (typeof c.requestDomains === 'string') c.requestDomains = pick(c.requestDomains);
+// rules: one part for each list, one line for all rules that differ only in the address: 'rule\taddress address'.
+const DOMAIN_KEYS = ['requestDomains', 'excludedRequestDomains', 'initiatorDomains', 'excludedInitiatorDomains'];
+async function readBundled(group) {
+  const part = (await readPacked('rules')).split('\n\n')[BASE.indexOf(group)];
+  const rules = part.split('\n').flatMap((line) => {
+    const [text, filters] = line.split('\t');
+    const rule = JSON.parse(text);
+    for (const k of DOMAIN_KEYS) if (k in rule.condition) rule.condition[k] = rule.condition[k].split(' ');
+    return filters === undefined ? [rule] : filters.split(' ').map((urlFilter) => ({ ...rule, condition: { ...rule.condition, urlFilter } }));
+  });
+  const whole = rules.find((r) => r.condition.requestDomains?.[0] === '*'); // stands for the list of domains
+  if (whole) whole.condition.requestDomains = await readDomains(group[0]);
+  return rules;
+}
+// cosmetic: selectors used by the same sites, in one text, and these sites, in another one. The parts stand in the same order.
+function unfoldSites({ selectors, sites }) {
+  const map = {}, lists = selectors.split('\n\n');
+  if (sites) sites.split('\n').forEach((hosts, i) => {
+    for (const h of hosts.split(' ')) (map[h] ??= []).push(...lists[i].split('\n'));
+  });
+  return map;
+}
+async function readBundledCosmetic() {
+  const data = JSON.parse(await readPacked('cosmetic'));
+  for (const c of Object.values(data)) {
+    c.index = Object.fromEntries(c.index.split('\n').filter(Boolean).map(readLine));
+    c.specific = unfoldSites(c.specific);
+    c.except = unfoldSites(c.except);
+    c.popups = [];
+  }
+  [data.ads.popups, data.privacy.popups] = await Promise.all([readDomains('u'), readDomains('v')]);
   return data;
 }
 
@@ -147,7 +162,7 @@ async function rebuildData(fresh = {}, sources = {}) {
   const cosmetic = Object.fromEntries(GROUPS.map((g) => [g, fresh[g] ?? stored['cos_' + g]]));
   if (BASE.some((g) => !cosmetic[g])) {
     // Not downloaded yet: use the lists shipped with the extension.
-    const bundled = await readBundled('cosmetic');
+    const bundled = await readBundledCosmetic();
     for (const g of BASE) cosmetic[g] ??= bundled[g];
   }
   const empty = { core: { layout: LAYOUT } };
@@ -450,14 +465,13 @@ const pageScript = (id, matches, js, sites, persistAcrossSessions = true) => ({
 // So a site is registered when it is first visited, while its server is still answering.
 const MAX_FIXED = 100;
 function fixFiles(host) {
-  const key = hostKeys(host).find((k) => FIXED_SITES.includes(`
-${k}
-`));
+  const key = hostKeys(host).find((k) => FIXED_SITES.has(hash(k) & 0xffffff));
   if (!key) return null;
   // The same choice as in the generator: by the main word of the address.
   const p = key.split('.');
   const word = p.length > 2 && p.at(-1).length === 2 && p.at(-2).length <= 3 && p.at(-1) !== '*' ? p.at(-3) : p.at(-2);
-  return [`scriptlets/${hash(word) % FIX_FILES}.js`, 'scriptlets/run.js']; // the rules of the site, then the code
+  // The rules of the site, rules that many sites share, then the code.
+  return [`scriptlets/${hash(word) % FIX_FILES}.js`, 'scriptlets/common.js', 'scriptlets/run.js'];
 }
 async function fixSite(host) {
   const files = fixFiles(host);

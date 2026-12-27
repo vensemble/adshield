@@ -10,17 +10,18 @@ const POPUP_LIST = HAGEZI + 'popupads.txt';
 const LIST_URLS = {
   ads: [
     'https://easylist.to/easylist/easylist.txt',
-    ...['filters', 'filters-2023', 'filters-2024', 'filters-2025', 'filters-2026', 'quick-fixes', 'unbreak'].map((n) => `${UBO}${n}.txt`),
+    ...['filters', 'quick-fixes', 'unbreak'].map((n) => `${UBO}${n}.txt`), // "filters" includes a file for every year
     POPUP_LIST,
     'filters/adshield.txt', // our own additions, shipped with the extension
   ],
   privacy: ['https://easylist.to/easylist/easyprivacy.txt', HAGEZI + 'pro.plus.mini.txt', UBO + 'privacy.txt', UBO + 'badware.txt'],
-  cookies: ['https://secure.fanboy.co.nz/fanboy-cookiemonster.txt'],
-  annoyances: ['https://secure.fanboy.co.nz/fanboy-annoyance.txt'],
+  cookies: ['https://secure.fanboy.co.nz/fanboy-cookiemonster.txt', UBO + 'annoyances-cookies.txt'],
+  annoyances: ['https://secure.fanboy.co.nz/fanboy-annoyance.txt', UBO + 'annoyances-others.txt'],
 };
 
 // Optional regional lists offered in the dashboard.
 const ABP = 'https://easylist-downloads.adblockplus.org/';
+const GITHUB = 'https://raw.githubusercontent.com/';
 const CATALOG = [
   { lang: 'de', name: 'EasyList Germany', url: 'https://easylist.to/easylistgermany/easylistgermany.txt' },
   { lang: 'fr', name: 'Liste FR', url: ABP + 'liste_fr.txt' },
@@ -32,6 +33,18 @@ const CATALOG = [
   { lang: 'zh', name: 'EasyList China', url: ABP + 'easylistchina.txt' },
   { lang: 'ja', name: 'AdGuard Japanese', url: 'https://filters.adtidy.org/extension/chromium/filters/7.txt' },
   { lang: 'tr', name: 'AdGuard Turkish', url: 'https://filters.adtidy.org/extension/chromium/filters/13.txt' },
+  { lang: 'uk', name: 'Ukrainian Ad Filter', url: GITHUB + 'ukrainianfilters/lists/main/ads/ads.txt' },
+  { lang: 'cs', name: 'EasyList Czech and Slovak', url: GITHUB + 'tomasko126/easylistczechandslovak/master/filters.txt' },
+  { lang: 'hu', name: 'hufilter', url: GITHUB + 'hufilter/hufilter/gh-pages/hufilter-ublock.txt' },
+  { lang: 'ro', name: 'ROad-Block Light', url: GITHUB + 'tcptomato/ROad-Block/master/road-block-filters-light.txt' },
+  { lang: 'lt', name: 'EasyList Lithuania', url: GITHUB + 'EasyList-Lithuania/easylist_lithuania/master/easylistlithuania.txt' },
+  { lang: 'no', name: 'Dandelion Sprout Nordic', url: GITHUB + 'DandelionSprout/adfilt/master/NorwegianList.txt' }, // also Danish, Icelandic and others
+  { lang: 'el', name: 'Greek AdBlock Filter', url: 'https://www.void.gr/kargig/void-gr-filters.txt' },
+  { lang: 'ar', name: 'Liste AR', url: ABP + 'Liste_AR.txt' },
+  { lang: 'he', name: 'EasyList Hebrew', url: GITHUB + 'easylist/EasyListHebrew/master/EasyListHebrew.txt' },
+  { lang: 'id', name: 'ABPindo', url: GITHUB + 'ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt' },
+  { lang: 'vi', name: 'ABPVN', url: GITHUB + 'abpvn/abpvn/master/filter/abpvn.txt' },
+  { lang: 'ko', name: 'List-KR', url: 'https://cdn.jsdelivr.net/npm/@list-kr/filterslists@latest/dist/filterslist-uBlockOrigin-classic.txt' },
 ];
 
 const TYPES = {
@@ -175,6 +188,30 @@ function preprocess(text) {
     else if (stack.every(Boolean)) out.push(line);
   }
   return out.join('\n');
+}
+// Lists may also be split into several files: "!#include part.txt" names one that lies next to the list.
+const INCLUDE = /^!#include\s+(\S+)\s*$/;
+const MAX_PARTS = 40;
+async function withParts(text, url, core) {
+  if (!text.includes('!#include')) return text;
+  const folder = new URL('.', url).href, seen = new Set([url]);
+  async function read(part, from) {
+    let address = '';
+    try { address = new URL(part, from).href; } catch { /* not an address */ }
+    if (!address.startsWith(folder) || seen.has(address) || seen.size > MAX_PARTS) return '';
+    seen.add(address);
+    try {
+      return await expand(await fetchText(address, true), address);
+    } catch (e) {
+      if (core) throw e; // the copy downloaded earlier is better than half a list
+      return '';
+    }
+  }
+  const expand = async (body, from) => (await Promise.all(preprocess(body).split('\n').map((line) => {
+    const part = INCLUDE.exec(line)?.[1];
+    return part ? read(part, from) : line;
+  }))).join('\n');
+  return expand(text, url);
 }
 const linesOf = (text) => new Set(preprocess(text).split(/\r?\n/).map((l) => l.trim()));
 
@@ -384,6 +421,7 @@ const covered = (host, set) => set.has(host) || parentIn(host, set);
 // Different lists name the same domains. The result blocks exactly the same requests with fewer rules:
 // - rules that differ only in their domains become one, without repeated domains and subdomains
 // - rules for a part of a domain are dropped when the whole domain is blocked anyway
+// - rules that differ only in the sites they work on become one
 async function compactRules(rules) {
   const single = [], merged = new Map();
   for (const rule of rules) {
@@ -413,7 +451,19 @@ async function compactRules(rules) {
     const host = /^\|\|([a-z0-9_-]+(?:\.[a-z0-9_-]+)+)[/^:?]/.exec(rule.condition.urlFilter ?? '')?.[1];
     if (!host || !useless(rule, host)) out.push(rule);
   }
-  return out;
+  return joinSites(out);
+}
+async function joinSites(rules) {
+  const joined = new Map();
+  for (const rule of rules) {
+    const { initiatorDomains, ...cond } = rule.condition;
+    await breathe();
+    // Rules with thousands of domains are never repeated: comparing them would only take time.
+    const key = initiatorDomains && !(cond.requestDomains?.length > 1000) ? ruleKey(rule.action, rule.priority, cond) : rule;
+    if (joined.has(key)) joined.get(key).push(rule); else joined.set(key, [rule]);
+  }
+  return [...joined.values()].map(([rule, ...more]) => (more.length
+    ? { ...rule, condition: { ...rule.condition, initiatorDomains: uniq([rule, ...more].flatMap((r) => r.condition.initiatorDomains)) } } : rule));
 }
 
 // Chromium supports a limited regular expression syntax and at most 1000 such rules.
@@ -434,17 +484,23 @@ const MAX_LIST_SIZE = 15e6;
 // from time to time: a missing one is skipped, so that it cannot hold back the others for good.
 const downloadGroup = (group) => Promise.all(LIST_URLS[group].map((url, i) => downloadList(url, true, i > 0)));
 
-// Core lists are also protected from truncated files and provider stub pages.
-async function downloadList(url, core = true, optional = false) {
-  if (!url.includes(':')) return (await fetch(chrome.runtime.getURL(url))).text();
+async function fetchText(url, optional) {
   const r = await fetch(url, { cache: 'no-cache', credentials: 'omit' });
   const name = new URL(url).hostname;
   if (optional && r.status === 404) return '';
   if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
   const text = await r.text();
-  if (/^\s*</.test(text) || text.length > MAX_LIST_SIZE || (core && (!/^[[!]/.test(text) || text.length < (optional ? 10000 : 300000)))) {
-    throw new Error(`${name}: unexpected content`);
-  }
+  if (/^\s*</.test(text) || text.length > MAX_LIST_SIZE) throw new Error(`${name}: unexpected content`);
+  return text;
+}
+
+// Core lists are also protected from truncated files and provider stub pages.
+async function downloadList(url, core = true, optional = false) {
+  if (!url.includes(':')) return (await fetch(chrome.runtime.getURL(url))).text();
+  const main = await fetchText(url, optional);
+  if (!main && optional) return '';
+  if (core && (!/^[[!]/.test(main) || main.length < (optional ? 10000 : 300000))) throw new Error(`${new URL(url).hostname}: unexpected content`);
+  const text = await withParts(main, url, core);
   // Every domain of this list is also a target of pop-up tabs.
   return url === POPUP_LIST ? text.replace(/^\|\|[^$\s]+\^$/gm, (rule) => `${rule}\n${rule}$popup`) : text;
 }

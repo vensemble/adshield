@@ -1,0 +1,294 @@
+"""Checks the features of AdShield one after another, in a real Chromium.
+
+All sites are invented: every address ending in .example, and a few known ad servers, lead to a small web server on
+this computer. Only the filter lists are downloaded. With --offline they cannot be, as on a computer without a
+connection: then the built-in lists have to do the work.
+
+To run it locally:
+    pip install playwright
+    playwright install chromium
+    python tests/features_test.py [--offline] [blocking] [pages] [lists] [menu]
+
+The parts do not depend on each other and can run at the same time.
+"""
+import json
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+OFFLINE = '--offline' in sys.argv
+PARTS = [x for x in sys.argv[1:] if x[0] != '-'] or ['blocking', 'pages', 'lists', 'menu']
+AD_HOSTS = ['securepubads.g.doubleclick.net', 'b.scorecardresearch.com', 'app.secureprivacy.ai']
+HTML = """<!doctype html><title>Page</title><body style="margin:0">
+<ins class="adsbygoogle box" id="ad" data-ad-slot="1">ad</ins><div class="floating-ad box">ad</div><div id="plain" class="story box">story</div>
+<div class="mine box">mine</div><div class="card box"><b>Sponsored text</b></div><div class="card box" id="good"><b>News</b></div>
+<a id="link" href="http://other.example/">link</a> <button id="two">two tabs</button> <button id="ad-tab">ad tab</button>
+<script>
+document.getElementById('two').onclick = () => { open('http://first.example/'); open('http://second.example/'); };
+document.getElementById('ad-tab').onclick = () => open('http://ADTAB/');
+window.load = (url) => fetch(url, { mode: 'no-cors' }).catch(() => {});
+</script></body>"""
+results = []
+
+
+def check(name, ok, note=''):
+    results.append(bool(ok))
+    print(f"{'ok  ' if ok else 'FAIL'} {name}{f' ({note})' if note != '' else ''}", flush=True)
+
+
+class Site(BaseHTTPRequestHandler):
+    ad_tab = ''
+    visited = []  # what has really arrived here: a request can also be answered by the extension itself
+
+    def do_GET(self):
+        Site.visited.append('http://' + self.headers['Host'] + self.path)
+        body = {
+            '/wall': HTML + '<div id="wall" style="position:fixed;inset:0;background:#fff">Please disable your ad blocker</div>',
+            '/trap': HTML + '<a id="trap" href="http://trap.example/" style="position:fixed;inset:0;opacity:0"></a>',
+        }.get(self.path.split('?')[0], HTML).replace('ADTAB', Site.ad_tab).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+def start(p, profile, rules):
+    # Now and then the worker starts before Playwright is listening and is never reported: then once more.
+    for attempt in range(4):
+        context = p.chromium.launch_persistent_context(f'{profile}/{attempt}', channel='chromium', headless=True, viewport={'width': 1200, 'height': 800}, args=[
+            f'--disable-extensions-except={ROOT}', f'--load-extension={ROOT}', f"--host-resolver-rules={','.join(rules)}"])
+        for _ in range(50):
+            if context.service_workers:
+                return context, context.service_workers[0]
+            context.pages[0].wait_for_timeout(100)
+        context.close()
+    raise SystemExit('The extension did not start')
+
+
+def main():
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Site)
+    server.handle_error = lambda *_: None  # a page that was left does not wait for its answer
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    rules = [f'MAP {host}:80 127.0.0.1:{server.server_port}' for host in ['*.example', *AD_HOSTS]]
+    if OFFLINE:
+        rules.append('MAP *:443 ~NOTFOUND')
+    with sync_playwright() as p, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        context, worker = start(p, profile, rules)
+        errors = []
+        worker.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+        run = lambda code, arg=None: worker.evaluate(code, arg)
+        set_ = lambda **change: run('(m) => setState(m)', change)
+        wait = lambda ms: page.wait_for_timeout(ms)
+        base = f"chrome-extension://{run('chrome.runtime.id')}/"
+
+        ready = "chrome.storage.local.get(['applied', 'scripts', 'lists']).then((s) => !!s.applied && !!s.scripts && BASE.every((g) => s.lists?.[g]?.%s))"
+        for _ in range(200):
+            if run(ready % ('error' if OFFLINE else 'updated')):
+                break
+            time.sleep(0.25)
+        check('the lists are in use', run(ready % ('error' if OFFLINE else 'updated')), f"{run('chrome.storage.local.get().then((s) => s.listRules)'):,} rules")
+        page = context.new_page()
+
+        def loads(url, site='news.example'):
+            page.goto(f'http://{site}/')
+            Site.visited.clear()
+            page.evaluate('(url) => load(url)', url)
+            return url in Site.visited
+
+        ad, tracker, cookies = (f'http://{h}/x/a.js' for h in AD_HOSTS)
+        shown = lambda selector: page.evaluate("(s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none'; }", selector)
+        def opened(path='', site='news.example'):
+            page.goto(f'http://{site}/{path}')
+            wait(500)
+
+        if 'blocking' in PARTS:
+            # ---------- Requests ----------
+            check('ads are blocked', not loads(ad))
+            check('trackers are blocked', not loads(tracker))
+            check('ordinary requests pass', loads('http://cdn.example/main.js'))
+            for group, url in (('ads', ad), ('privacy', tracker), ('cookies', cookies)):
+                others = {g: False for g in ('ads', 'privacy', 'cookies', 'annoyances', 'strict')}
+                set_(groups={**others, group: True})
+                on = loads(url)
+                set_(groups=others)
+                check(f'switch "{group}" works alone', not on and loads(url))
+            set_(groups={g: True for g in ('ads', 'privacy', 'cookies', 'annoyances', 'strict')})
+            page.goto('http://news.example/?id=7&utm_source=x&fbclid=y')
+            check('clean links', page.url == 'http://news.example/?id=7', page.url)
+
+            # ---------- Hiding ----------
+            opened()
+            check('ad boxes are hidden, the text stays', not shown('#ad') and not shown('.floating-ad') and shown('#plain'))
+            page.evaluate("document.querySelector('#plain').insertAdjacentHTML('afterend', '<div class=\"sticky-ad\" id=\"later\">ad</div>')")
+            page.evaluate("document.querySelector('#good').classList.add('adsbox', 'popunder-ad')")
+            wait(600)
+            check('ads added later are hidden', not shown('#later') and not shown('#good'))
+
+            # ---------- Own filters ----------
+            run("(text) => setFilters(text)", 'news.example##.mine\n||blocked.example^\nnews.example##.card:has-text(Sponsored)')
+            opened()
+            check('own filters: selector, address and text', not shown('.mine') and not shown('.card') and shown('#good') and not loads('http://blocked.example/a.js'))
+            opened(site='other.example')
+            check('own filters only for their site', shown('.mine'))
+            run("(text) => setFilters(text)", '')
+            opened()
+            check('own filters removed', shown('.mine') and loads('http://blocked.example/a.js'))
+
+            # ---------- Turning off ----------
+            set_(site='news.example', siteAllowed=True)
+            check('excluded site', loads(ad) and (opened() or shown('#ad')))
+            check('other sites stay protected', not loads(ad, 'other.example'))
+            set_(site='news.example', siteAllowed=False)
+            check('site protected again', not loads(ad) and (opened() or not shown('#ad')))
+            set_(enabled=False)
+            check('protection off', loads(ad) and (opened() or shown('#ad')))
+            set_(enabled=True)
+            check('protection on', not loads(ad))
+            set_(pause=0.02)
+            paused = loads(ad)
+            wait(1500)
+            run('resumeIfDue()')
+            check('pause ends by itself', paused and not loads(ad))
+
+        if 'pages' in PARTS:
+            # ---------- Tabs, traps and walls ----------
+            Site.ad_tab = run("loadPopups().then((l) => l[0].split('\\n').find((d) => /^[a-z]{6,}\\.com$/.test(d)))")
+            def opens(selector):
+                opened()
+                before = set(context.pages)
+                page.click(selector)
+                wait(2500)
+                new = [x for x in context.pages if x not in before]
+                addresses = [x.url for x in new]
+                for x in new:
+                    x.close()
+                return addresses
+            left = opens('#two')
+            check('one click opens one tab', left == ['http://first.example/'], left)
+            left = opens('#ad-tab')
+            check('tab with an ad address is closed', not left, Site.ad_tab)
+            page.goto('http://news.example/trap')
+            wait(300)
+            page.mouse.click(600, 600)
+            wait(400)
+            check('invisible link removed', page.url.endswith('/trap') and page.evaluate("!document.querySelector('#trap')"))
+            page.goto('http://news.example/wall')
+            wait(2600)
+            check('wall removed', not shown('#wall'))
+
+            # ---------- Fixes for single sites ----------
+            # The first rules that set a constant, each on an invented page at the address of a real site.
+            fixes = run("""async () => {
+              const found = [];
+              for (let i = 0; i < FIX_FILES; i++) {
+                const text = await (await fetch(chrome.runtime.getURL(`scriptlets/${i}.js`))).text();
+                const common = JSON.parse('[' + (await (await fetch(chrome.runtime.getURL('scriptlets/common.js'))).text()).split('push([')[1].split('\\n]);')[0] + ']');
+                const at = text.indexOf('[[\\n'), [own, sites] = JSON.parse(text.slice(at).trim().slice(0, -1).replace(/\\[\\n+\\]/, '[]'));
+                const rules = [...own, ...common];
+                for (const [names, numbers] of sites) {
+                  const rule = numbers.map((n) => rules[n]).find((r) => r[0] === 'set-constant' && r.length === 3 && /^[a-zA-Z_]{4,}$/.test(r[1]) && r[2] === 'true');
+                  const site = rule && names.split(' ').find((n) => /^[a-z0-9-]+\\.com$/.test(n));
+                  if (site) { found.push([site, rule[1]]); break; }
+                }
+              }
+              return found;
+            }""")
+            works = []
+            for site, name in fixes:
+                page.route(f'**://{site}/**', lambda r: r.fulfill(body='<!doctype html><script>window.seen = true</script>', content_type='text/html'))
+                page.goto(f'https://{site}/')
+                works.append(page.evaluate('(n) => window[n] === true', name))
+            check('fixes run on their sites', len(works) > 5 and all(works), ', '.join(f'{s} {n}' for (s, n), ok in zip(fixes, works) if not ok) or len(works))
+            opened()
+            check('fixes stay away from other sites', page.evaluate("typeof adshieldFix === 'undefined'") and run("fixFiles('news.example')") is None)
+
+            # ---------- Element picker ----------
+            run("async () => { const [tab] = await chrome.tabs.query({ url: '*://news.example/*' }); await startPicker(tab.id); }")
+            wait(500)
+            box = page.locator('.mine').bounding_box()
+            page.mouse.click(box['x'] + 20, box['y'] + 5)
+            wait(300)
+            page.mouse.click(1120, 757)  # "Hide it": the last button of the panel in the corner
+            wait(1500)
+            saved = run("chrome.storage.local.get('myFilters').then((s) => s.myFilters ?? '')")
+            check('element picker', 'news.example##' in saved and not shown('.mine'), saved.strip())
+
+        if 'lists' in PARTS:
+            # ---------- Lists by language, backup ----------
+            if not OFFLINE:
+                bad = []
+                for i, lang in enumerate(run('CATALOG.map((c) => c.lang)')):
+                    problem = run("""async (i) => {
+                      const list = CATALOG[i];
+                      try {
+                        await setSub({ ...list, on: true });
+                        const { listRules, skippedRules, subs } = await chrome.storage.local.get(['listRules', 'skippedRules', 'subs']);
+                        const { error } = subs.find((s) => s.url === list.url);
+                        return error ?? (skippedRules || !listRules ? `${skippedRules} rules too many` : '');
+                      } catch (e) { return e.message; } finally { await setSub({ ...list, remove: true }); }
+                    }""", i)
+                    if problem:
+                        bad.append(f'{lang}: {problem}')
+                check('every regional list can be used', not bad, ', '.join(bad))
+                run("""() => importBackup({ app: 'AdShield', settings: { enabled: true, sites: ['kept.example'], groups: { cookies: false } }, myFilters: 'a.example##.x', lang: 'de' })""")
+                back = run("chrome.storage.local.get().then((s) => [s.sites, s.groups.cookies, s.groups.ads, s.myFilters, s.lang])")
+                check('backup is restored', back == [['kept.example'], False, True, 'a.example##.x', 'de'], back)
+                set_(groups={'cookies': True})
+
+        if 'menu' in PARTS:
+            # ---------- YouTube switches, statistics ----------
+            set_(groups={'shorts': True, 'playables': True})
+            ids = run('chrome.scripting.getRegisteredContentScripts().then((l) => l.map((s) => s.id))')
+            check('YouTube and Twitch scripts are registered', {'youtube', 'twitch', 'shorts', 'playables'} <= set(ids), ids)
+            set_(groups={'shorts': False, 'playables': False})
+            loads(ad)
+            wait(500)
+            opened()
+            wait(1500)
+            stats = run('flushStats().then(loadStats)')
+            check('blocked requests are counted', stats['total'] > 0, stats['total'])
+
+            # ---------- Menu and dashboard ----------
+            problems = []
+            view = context.new_page()
+            view.on('pageerror', lambda e: problems.append(str(e)))
+            view.on('console', lambda m: problems.append(m.text) if m.type == 'error' else None)
+            languages = run('Object.keys(LANGS)')
+            for lang in languages:
+                run('(lang) => chrome.storage.local.set({ lang })', lang)
+                for name in ('popup', 'options'):
+                    view.goto(f'{base}ui/{name}.html')
+                    view.wait_for_timeout(250)
+                    if view.evaluate("document.documentElement.lang") != lang or 'undefined' in view.inner_text('body'):
+                        problems.append(f'{name} in {lang}')
+            check(f'menu and dashboard in {len(languages)} languages', not problems, '; '.join(problems[:3]))
+            run("chrome.storage.local.set({ lang: 'en' })")
+            view.goto(f'{base}ui/options.html#protection')
+            view.wait_for_timeout(400)
+            view.locator('#page-protection #groups input').nth(1).click(force=True)
+            view.wait_for_timeout(1500)
+            check('a switch in the dashboard is saved', run('getSettings().then((s) => s.groups.privacy)') is False)
+            set_(groups={'privacy': True})
+            chips = view.locator('#regional button').count()
+            check('all regional lists are offered', chips == run('CATALOG.length'), chips)
+
+        expected = [e for e in errors if not (OFFLINE and 'Failed to load' in e)]
+        check('no errors in the service worker', not expected, '; '.join(expected[:3]))
+        context.close()
+    server.shutdown()
+    print(f'{sum(results)} of {len(results)} passed')
+    sys.exit(0 if all(results) else 1)
+
+
+if __name__ == '__main__':
+    main()

@@ -117,5 +117,17 @@ twitch.tv#@#.stream-display-ad__wrapper
 ! ---------- YouTube: its player takes a missing script for an ad blocker. The rest is handled by youtube.js ----------
 ||static.doubleclick.net/instream/ad_status.js$script,redirect=ad_status.js,domain=youtube.com|youtube-nocookie.com
 
+! ---------- Ad servers that uBlock Origin answers with an empty file on every site: here they are simply blocked, as by EasyList ----------
+||doubleclick.net^$xhr,redirect=noop.txt,badfilter
+||media.fastclick.net/|$xhr,3p,redirect=noop.txt,badfilter
+||ads.facebook.com/|$xhr,3p,redirect=noop.txt,badfilter
+||advice-ads.s3.amazonaws.com/|$xhr,3p,redirect=noop.txt,badfilter
+||ads.youtube.com/|$xhr,3p,redirect=noop.txt,badfilter
+||ads.reddit.com/|$xhr,3p,redirect=noop.txt,badfilter
+||ads-api.twitter.com/|$xhr,3p,redirect=nooptext,badfilter
+||ads.pinterest.com/|$xhr,3p,redirect=noop.txt,badfilter
+||ads.tiktok.com/|$xhr,3p,redirect=noop.txt,badfilter
+||pagead2.googlesyndication.com^$xhr,redirect=noop.js,badfilter
+
 ! ---------- Test page: a drawing of a redirect warning, not a real redirect ----------
 tryblock.org##.redirect-test

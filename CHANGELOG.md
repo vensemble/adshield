@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.6.0
+
+Smaller, with more filters than before.
+
+### Size
+- The zip is 2.2 MB instead of 2.8 MB, and the unpacked extension 2.9 MB instead of 3.4 MB
+- The built-in lists are stored as `.lzma` files, which are a sixth smaller than gzip. The reader is our own, in `unpack.js`
+- The two HaGeZi lists are no longer part of the built-in copy. Nothing changes after the first seconds: a new installation downloads them right away, as before. If the lists cannot be downloaded at all, EasyList, EasyPrivacy, uBlock Origin filters and the Fanboy lists still work from the built-in copy
+- Fixes for single sites: rules that many sites share are stored once
+
+### Filters
+- **All built-in lists are up to date**, from December 27, 2026
+- **Lists in several parts.** uBlock Origin splits its filters into files that include each other, and AdShield read only some of them. Now all parts are followed, also in regional and custom lists. The file for 2027 will be used as soon as it exists
+- **Fixes for 23,000 sites** instead of 6,000. Many of them stop scripts that put ads back on news sites
+- **New lists:** uBlock Origin filters for cookie banners and other annoyances
+- **12 more regional lists:** Ukrainian, Czech and Slovak, Hungarian, Romanian, Lithuanian, Nordic, Greek, Arabic, Hebrew, Indonesian, Vietnamese and Korean
+- Rules that differ only in the sites they work on are joined. The old and the new version made the same decision for each of 4,000 test requests
+
+### For developers
+- `tools/build_lists.py` refreshes the built-in lists, `tools/package.py` makes the zip files
+- `tests/features_test.py` checks the features one by one, with and without a connection
+
 ## 3.5.1
 
 - **New name in the store:** "AdShield AdBlocker – Block Ads, Trackers & Pop-ups", with a clearer description, so it is easier to find. In the menu and the dashboard it is still AdShield

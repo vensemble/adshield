@@ -74,7 +74,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 🛑 **Scam sites** | Blocks known scam and malware domains |
 | 🎯 **Element picker** | Hide anything on a page with two clicks |
 | 🔗 **Clean links** | Removes `utm_source`, `fbclid`, `gclid` and about 40 more tracking tags from addresses, and sends the [Global Privacy Control](https://globalprivacycontrol.org/) signal |
-| 🧩 **Anti-adblock walls** | Includes fixes for more than 5,000 sites that detect ad blockers or insert ads with scripts, and removes unknown "turn off your ad blocker" windows |
+| 🧩 **Anti-adblock walls** | Includes fixes for more than 23,000 sites that detect ad blockers or insert ads with scripts, and removes unknown "turn off your ad blocker" windows |
 | 🪟 **Pop-up chains** | One click opens one tab: extra tabs, pop-unders and tab swaps are undone |
 | 🔀 **Redirect chains** | Closes tabs that jump from site to site on their own, and returns you from forced redirects to ad domains |
 | 👻 **Invisible traps** | Removes transparent links that cover a page and catch the first click |
@@ -82,7 +82,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 📱 **No Shorts** | Optional switch that removes Shorts from YouTube |
 | 🎮 **No Playables** | Optional switch that removes games from YouTube |
 | ⏸️ **Pause** | Turns protection off for 30 minutes and back on by itself |
-| 🌍 **Regional lists** | One-click lists for German, French, Spanish, Italian, Portuguese, Polish, Dutch, Chinese, Japanese and Turkish sites |
+| 🌍 **Regional lists** | One-click lists for 22 languages, from German, French and Spanish to Ukrainian, Czech, Nordic, Arabic, Hebrew, Indonesian and Korean |
 | 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL. Lines that will not work are pointed out |
 | 📊 **Statistics** | See what was blocked today and over the last 14 days |
 | 💾 **Backup** | Export and import all settings as one file |
@@ -266,10 +266,11 @@ flowchart LR
 | `manifest.json` | Extension manifest |
 | `background.js` | Settings, rules, list updates, statistics |
 | `lists.js` | Downloads filter lists and converts them to Manifest V3 rules |
+| `unpack.js` | Reads the compressed built-in lists |
 | `content.js` | Finds what is on the page and asks for matching hiding rules |
 | `guard.js` | Protection from pop-up chains, tab swaps and redirect chains |
 | `procedural.js` | Filters that need more than CSS, such as `:has-text()` |
-| `scriptlets/` | Fixes for single sites, made from uBlock Origin filters: rules in numbered files, code in `run.js` |
+| `scriptlets/` | Fixes for single sites, made from uBlock Origin filters: rules in numbered files and `common.js`, code in `run.js` |
 | `filters/adshield.txt` | Our own small filter list |
 | `youtube.js` | Keeps ads out of the YouTube player |
 | `youtube.css` | Hides ads between the videos on YouTube |
@@ -279,9 +280,10 @@ flowchart LR
 | `playables.css` | Hides YouTube Playables (games) when the switch is on |
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty stand-ins for ad scripts |
-| `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded |
+| `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded a few seconds after the installation. The two HaGeZi lists are only downloaded |
 | `rules/` | Rules of Strict mode and Clean links, and the switch that turns protection off |
-| `tests/` | Automated blocking test, Twitch test, privacy audit and [copy check](docs/copy-check.md) |
+| `tests/` | Automated blocking test, feature test, Twitch test, privacy audit and [copy check](docs/copy-check.md) |
+| `tools/` | Scripts that refresh the built-in lists and make the zip files. They are not part of the extension |
 
 </details>
 
@@ -293,7 +295,7 @@ AdShield does not collect your data and does not send it to anyone. You do not h
 
 | Promise | How to check it |
 |---|---|
-| 📡 **Nothing is sent about you** | The [privacy audit](https://github.com/vensemble/adshield/actions/workflows/privacy-audit.yml) records every request of the extension in a real Chromium. In our run there were 15, all of them plain downloads of the public lists below |
+| 📡 **Nothing is sent about you** | The [privacy audit](https://github.com/vensemble/adshield/actions/workflows/privacy-audit.yml) records every request of the extension in a real Chromium. In our run there were 28, all of them plain downloads of the public lists below |
 | 💾 **Visited pages are not saved** | The same audit opens pages, types into a form, then searches everything AdShield saved: neither the address nor the text is there |
 | 📜 **No code from the internet** | Everything that runs is in this repository. Manifest V3 does not allow remote code either |
 | 🔑 **No extra permissions** | No permission for cookies or saved browsing history is requested in [`manifest.json`](manifest.json). Access to sites is needed to hide ads on them, and every permission is explained in [PRIVACY.md](PRIVACY.md#permissions) |
@@ -395,7 +397,7 @@ This section is for the people who review extensions and repositories at GitHub,
 | Check | Result |
 |---|---|
 | 🎯 [mobileproxy.space ad block test](https://mobileproxy.space/adblock-test.html) | **100%** |
-| 🐢 [adblock.turtlecute.org](https://adblock.turtlecute.org/) | **98%** (128 of 130) |
+| 🐢 [adblock.turtlecute.org](https://adblock.turtlecute.org/) | **98%** (127 of 130) ⁴ |
 | 🧪 [tryblock.org](https://tryblock.org/adblock-test) | **12 of 12** on all three levels ¹ |
 | 🪟 Pop-ups, redirects and walls | **21 of 21** own scenarios, including sign-in windows that must stay open |
 | 🎮 Twitch, two live channels ³ | **0 seconds of ads** in 50 seconds, 13 and 14 without AdShield |
@@ -403,13 +405,15 @@ This section is for the people who review extensions and repositories at GitHub,
 | ⏱️ Added page load time | **about 20 ms** on a test page with 6,000 elements and 8 frames |
 | 🔘 Turning protection on or off | **about 4 ms** ² |
 
-<sub>Measured in December 2026 with Chromium 159 on Windows 11, median values. Hiding time is counted from the moment the page starts running, with a server that answers in 100 ms. The two items missed on turtlecute.org are `ads.js` and `pagead.js`, files of the test site itself. Blocking every file with such names triggers "disable your ad blocker" walls on ordinary sites, so AdShield leaves them alone.</sub>
+<sub>Measured in December 2026 with Chromium 159 on Windows 11, median values. Hiding time is counted from the moment the page starts running, with a server that answers in 100 ms. Two of the items missed on turtlecute.org are `ads.js` and `pagead.js`, files of the test site itself. Blocking every file with such names triggers "disable your ad blocker" walls on ordinary sites, so AdShield leaves them alone.</sub>
 
 <sub>¹ tryblock.org shows drawings of ads and checks whether they are hidden. It does not open real pop-ups or redirects: its pop-up item reports success after any click, and its redirect drawing is hidden by a filter written for that page. The real protection is checked by our own scenarios with real tabs.</sub>
 
 <sub>² Version 3.2.0, Chromium 161.</sub>
 
 <sub>³ Version 3.4.0, Chromium 161, one run on December 24, 2026, signed out. The player was asked to be of the kind that gets ads most often. Run it yourself: `python tests/twitch_test.py --live`.</sub>
+
+<sub>⁴ Version 3.6.0, Chromium 161. The third item is a bait box: uBlock Origin leaves such boxes visible on purpose, because sites use them to find ad blockers.</sub>
 
 ### 🤖 Check it yourself
 

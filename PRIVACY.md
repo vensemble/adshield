@@ -18,6 +18,6 @@ AdShield does not collect, send or sell any data.
 | `declarativeNetRequest`, `declarativeNetRequestFeedback` | Block requests and show how many were blocked |
 | `scripting` | Insert hiding rules, stop blocker detection on some sites and start the element picker |
 | `storage`, `unlimitedStorage` | Keep settings and filter lists |
-| `alarms` | Update lists weekly and end a pause |
+| `alarms` | Update lists daily and end a pause |
 | `webNavigation` | Close ad pop-up tabs, undo forced redirects and count blocked requests |
 | `contextMenus` | "Block element" in the right-click menu |

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.7.0
+
+- **Lists are updated every day** instead of every week, so new ads and broken sites are fixed sooner. This also applies to regional and custom lists. Files that have not changed are not downloaded again
+- If an update fails, it is repeated at the next check, within 6 hours. Until then the lists downloaded earlier stay in use
+- Settings, filters and lists are kept. There is nothing to turn on
+
 ## 3.6.0
 
 Smaller, with more filters than before.

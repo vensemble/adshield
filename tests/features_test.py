@@ -7,7 +7,7 @@ connection: then the built-in lists have to do the work.
 To run it locally:
     pip install playwright
     playwright install chromium
-    python tests/features_test.py [--offline] [blocking] [pages] [lists] [menu]
+    python tests/features_test.py [--offline] [blocking] [pages] [updates] [lists] [menu]
 
 The parts do not depend on each other and can run at the same time.
 """
@@ -23,7 +23,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 OFFLINE = '--offline' in sys.argv
-PARTS = [x for x in sys.argv[1:] if x[0] != '-'] or ['blocking', 'pages', 'lists', 'menu']
+PARTS = [x for x in sys.argv[1:] if x[0] != '-'] or ['blocking', 'pages', 'updates', 'lists', 'menu']
 AD_HOSTS = ['securepubads.g.doubleclick.net', 'b.scorecardresearch.com', 'app.secureprivacy.ai']
 HTML = """<!doctype html><title>Page</title><body style="margin:0">
 <ins class="adsbygoogle box" id="ad" data-ad-slot="1">ad</ins><div class="floating-ad box">ad</div><div id="plain" class="story box">story</div>
@@ -204,8 +204,13 @@ def main():
               return found;
             }""")
             works = []
+
+            def answer(route):
+                time.sleep(0.1)  # as fast as a near server. The fix is prepared while the page is on its way
+                route.fulfill(body='<!doctype html><script>window.seen = true</script>', content_type='text/html')
+
             for site, name in fixes:
-                page.route(f'**://{site}/**', lambda r: r.fulfill(body='<!doctype html><script>window.seen = true</script>', content_type='text/html'))
+                page.route(f'**://{site}/**', answer)
                 page.goto(f'https://{site}/')
                 works.append(page.evaluate('(n) => window[n] === true', name))
             check('fixes run on their sites', len(works) > 5 and all(works), ', '.join(f'{s} {n}' for (s, n), ok in zip(fixes, works) if not ok) or len(works))
@@ -222,6 +227,44 @@ def main():
             wait(1500)
             saved = run("chrome.storage.local.get('myFilters').then((s) => s.myFilters ?? '')")
             check('element picker', 'news.example##' in saved and not shown('.mine'), saved.strip())
+
+        if 'updates' in PARTS and not OFFLINE:
+            # ---------- Daily updates ----------
+            alarm = run("chrome.alarms.get('lists')")
+            check('the lists are checked several times a day', alarm and alarm['periodInMinutes'] <= 360, alarm and alarm['periodInMinutes'])
+            run('() => setSub({ ...CATALOG.find((c) => c.lang === "uk"), on: true })')
+
+            # Makes the lists look older, lets the real alarm ring and tells which groups were downloaded again.
+            def ring(hours, failed=''):
+                old = run('''async ([hours, failed]) => {
+                  await updating;
+                  const time = Date.now() - hours * 3600000;
+                  const { lists, subs } = await chrome.storage.local.get(['lists', 'subs']);
+                  for (const g of BASE) lists[g] = { ...lists[g], updated: time, ...(g === failed && { error: 'no connection' }) };
+                  await chrome.storage.local.set({ lists, subs: subs.map((s) => ({ ...s, updated: time })) });
+                  await chrome.alarms.create('lists', { when: Date.now() + 500, periodInMinutes: 360 });
+                  return time;
+                }''', [hours, failed])
+                new = '''async (old) => {
+                  const { lists, subs, applied } = await chrome.storage.local.get(['lists', 'subs', 'applied']);
+                  return !updating && applied ? [...BASE.filter((g) => lists[g].updated > old && !lists[g].error), ...subs.filter((s) => s.updated > old).map((s) => s.name)] : null;
+                }'''
+                wait(4000)
+                for _ in range(120):
+                    done = run(new, old)
+                    if done is not None:
+                        return done
+                    wait(250)
+                return 'not finished'
+
+            everything = ['ads', 'privacy', 'cookies', 'annoyances', 'Ukrainian Ad Filter']
+            fresh = ring(18)
+            check('lists from 18 hours ago stay', fresh == [], fresh)
+            fresh = ring(23.99)
+            check('after a day all lists are downloaded again', fresh == everything, fresh)
+            check('the new rules are in use', not loads(f'http://{AD_HOSTS[0]}/x/a.js') and loads('http://cdn.example/main.js'))
+            fresh = ring(6, 'privacy')
+            check('a failed download is repeated at the next check', fresh == everything, fresh)
 
         if 'lists' in PARTS:
             # ---------- Lists by language, backup ----------

@@ -760,9 +760,11 @@ async function importBackup(data) {
   await updateOnce();
 }
 
-// ---------- Weekly list updates ----------
+// ---------- Daily list updates ----------
 
-const WEEK = 7 * 24 * 60 * 60000;
+// The lists are checked every 6 hours. An hour less than a day, so that every fourth check finds them old enough:
+// with a full day it could come a few seconds too early, and the update would wait for the fifth.
+const DAY = 23 * 60 * 60000;
 
 // A new version of the extension may read the same lists differently.
 const sourceOf = (g) => [chrome.runtime.getManifest().version, ...LIST_URLS[g]].join();
@@ -819,12 +821,12 @@ function updateOnce() {
 async function updateIfDue() {
   const { lists = {} } = await chrome.storage.local.get('lists');
   // An update of the extension may bring new sources: they are downloaded right away.
-  const due = (l) => !l || l.error || Date.now() - (l.updated ?? 0) >= WEEK;
+  const due = (l) => !l || l.error || Date.now() - (l.updated ?? 0) >= DAY;
   if (BASE.some((g) => due(lists[g]) || lists[g].from !== sourceOf(g))) await updateOnce();
 }
 const tryUpdate = () => updateIfDue().catch((e) => console.warn('AdShield: lists not updated:', e));
 
-// Checked every 6 hours, so a failed update is retried soon rather than a week later.
+// A failed update is repeated at the next check. After a night with the computer off, a check that was missed is made up for soon after the start.
 async function schedule() {
   if (!await chrome.alarms.get('lists')) {
     await chrome.alarms.create('lists', { delayInMinutes: 5, periodInMinutes: 360 });

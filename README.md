@@ -86,7 +86,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL. Lines that will not work are pointed out |
 | 📊 **Statistics** | See what was blocked today and over the last 14 days |
 | 💾 **Backup** | Export and import all settings as one file |
-| 🔄 **Weekly updates** | Lists refresh on their own, and one offline server never holds back the others |
+| 🔄 **Daily updates** | Lists refresh on their own every day, and one offline server never holds back the others |
 
 
 ## 🛡️ Protection from aggressive sites
@@ -212,7 +212,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A[📋 Open filter lists] -->|weekly download| C[🔄 Converter<br>on your device]
+    A[📋 Open filter lists] -->|daily download| C[🔄 Converter<br>on your device]
     B[📝 Your filters] --> C
     C --> D[🚫 Network rules]
     C --> E[🎨 Hiding rules]

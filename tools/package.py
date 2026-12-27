@@ -32,7 +32,10 @@ def main():
         target = out / f"adshield-{manifest['version']}{suffix}.zip"
         with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for f in files:
-                z.write(f, folder + f.relative_to(ROOT).as_posix())
+                data = f.read_bytes()
+                if f.suffix not in ('.lzma', '.png', '.gif'):
+                    data = data.replace(b'\r\n', b'\n')  # git on Windows changes the line ends: the zip has them as in the repository
+                z.writestr(zipfile.ZipInfo.from_file(f, folder + f.relative_to(ROOT).as_posix()), data, zipfile.ZIP_DEFLATED, 9)
         print(f'{target}: {len(files)} files, {target.stat().st_size:,} bytes')
 
 

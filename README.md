@@ -69,11 +69,11 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 🚫 **Ads** | Blocks banners, ad scripts and video ads, including pre-roll ads on YouTube |
 | 🎮 **Twitch** (beta) | Replaces ads inside live streams with the stream itself, without a reload, and removes sponsor banners and paid places |
 | 🕵️ **Trackers** | Stops analytics, tracking pixels and telemetry |
-| 🍪 **Cookie banners** | Hides "Accept all cookies" windows |
+| 🍪 **Cookie banners** | Hides "Accept all cookies" windows. On about 5,500 sites it also answers them for you: with "reject" or "only necessary", never with "accept all" |
 | 💬 **Annoyances** | Hides newsletter pop-ups, chat bubbles, app banners and social buttons |
 | 🛑 **Scam sites** | Blocks known scam and malware domains |
 | 🎯 **Element picker** | Hide anything on a page with two clicks |
-| 🔗 **Clean links** | Removes `utm_source`, `fbclid`, `gclid` and about 40 more tracking tags from addresses, and sends the [Global Privacy Control](https://globalprivacycontrol.org/) signal |
+| 🔗 **Clean links** | Removes `utm_source`, `fbclid`, `gclid` and about 150 more tracking tags from addresses, and sends the [Global Privacy Control](https://globalprivacycontrol.org/) signal |
 | 🧩 **Anti-adblock walls** | Includes fixes for more than 23,000 sites that detect ad blockers or insert ads with scripts, and removes unknown "turn off your ad blocker" windows |
 | 🪟 **Pop-up chains** | One click opens one tab: extra tabs, pop-unders and tab swaps are undone |
 | 🔀 **Redirect chains** | Closes tabs that jump from site to site on their own, and returns you from forced redirects to ad domains |
@@ -252,10 +252,10 @@ flowchart LR
 <sub>Simplified: the exact conditions are in [`guard.js`](guard.js).</sub>
 
 - **The browser does the blocking.** Rules are handed to Chromium through `declarativeNetRequest`, so no extension code runs for each request.
-- **Quiet stand-ins.** Some ad scripts are answered with an empty file instead of an error, so fewer sites notice the blocker.
+- **Quiet stand-ins.** Some ad scripts are answered with an empty file or a neutral copy that does nothing instead of an error, so fewer sites notice the blocker.
 - **Fixes for single sites.** Scripts that detect ad blockers are stopped inside the page, only on sites that need it. All code ships with the extension: lists bring data, never code.
 - **Only what the page needs.** AdShield looks at the classes, ids and links on a page and inserts just the matching hiding rules out of tens of thousands.
-- **A head start.** Rules for a site are loaded while its server is still answering, and what was hidden there before is hidden at once on the next page.
+- **A head start.** The names used by most ad boxes are hidden at once, before the page is searched. Rules for a site are loaded while its server is still answering, and what was hidden there before is hidden at once on the next page.
 
 <details>
 <summary>📁 <b>Project structure</b></summary>
@@ -268,6 +268,7 @@ flowchart LR
 | `lists.js` | Downloads filter lists and converts them to Manifest V3 rules |
 | `unpack.js` | Reads the compressed built-in lists |
 | `content.js` | Finds what is on the page and asks for matching hiding rules |
+| `early.js` | Usual names of ad boxes and cookie banners, hidden before the page is searched |
 | `guard.js` | Protection from pop-up chains, tab swaps and redirect chains |
 | `procedural.js` | Filters that need more than CSS, such as `:has-text()` |
 | `scriptlets/` | Fixes for single sites, made from uBlock Origin filters: rules in numbered files and `common.js`, code in `run.js` |
@@ -279,7 +280,7 @@ flowchart LR
 | `shorts.css` | Hides YouTube Shorts when the switch is on |
 | `playables.css` | Hides YouTube Playables (games) when the switch is on |
 | `ui/` | Menu, dashboard, element picker and translations |
-| `noop/` | Empty stand-ins for ad scripts |
+| `noop/` | Empty and neutral stand-ins for ad scripts, most of them from uBlock Origin |
 | `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded a few seconds after the installation. The two HaGeZi lists are only downloaded |
 | `rules/` | Rules of Strict mode and Clean links, and the switch that turns protection off |
 | `tests/` | Automated blocking test, feature test, Twitch test, privacy audit and [copy check](docs/copy-check.md) |
@@ -362,7 +363,7 @@ flowchart LR
 | Source | Used for | License |
 |---|---|---|
 | [EasyList, EasyPrivacy](https://easylist.to) | Ads and trackers | [GPL-3.0 / CC BY-SA 3.0](https://easylist.to/pages/licence.html) |
-| [uBlock Origin filters](https://github.com/uBlockOrigin/uAssets) | Ads, trackers, scam sites and fixes for single sites | [GPL-3.0](https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE) |
+| [uBlock Origin filters](https://github.com/uBlockOrigin/uAssets) | Ads, trackers, scam sites, fixes for single sites and, from the [extension itself](https://github.com/gorhill/uBlock), neutral stand-ins for ad scripts | [GPL-3.0](https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE) |
 | [Fanboy Cookie List, Fanboy Annoyances](https://easylist.to) | Cookie banners and annoyances | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | [HaGeZi Multi Pro++ mini, Pop-Up Ads](https://github.com/hagezi/dns-blocklists) | Trackers and pop-up tabs | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) |
 | [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) by pixeltris and contributors, and its active fork by [ryanbr](https://github.com/ryanbr/TwitchAdSolutions) | Twitch: the method of spare sessions, the kinds of players and signed-out requests. The code in [`twitch.js`](twitch.js) is our own | [MIT](https://github.com/pixeltris/TwitchAdSolutions/blob/master/LICENSE), Copyright (c) 2020-present TwitchAdSolutions Contributors |
@@ -381,8 +382,8 @@ This section is for the people who review extensions and repositories at GitHub,
 | Question | Answer | Where to check |
 |---|---|---|
 | 📋 **Whose filter lists are these?** | They belong to their authors: EasyList, uBlock Origin, Fanboy and HaGeZi. All of them are published under open licenses that allow this use | [Sources and licenses](#-built-on-open-sources) |
-| 🧑‍💻 **Whose code is this?** | The program is written for AdShield and has no third-party libraries | [`background.js`](background.js), [`lists.js`](lists.js), [`content.js`](content.js) |
-| 🧩 **What comes from uBlock Origin?** | Filters, and the rules for single sites made from them. The code that runs these rules is in one file and uses the same function names, so that the filters work | [`scriptlets/run.js`](scriptlets/run.js) and the first line of each numbered file |
+| 🧑‍💻 **Whose code is this?** | The program is written for AdShield and has no third-party libraries. The stand-ins in [`noop/`](noop) are from uBlock Origin and Mozilla, see [NOTICE.md](NOTICE.md) | [`background.js`](background.js), [`lists.js`](lists.js), [`content.js`](content.js) |
+| 🧩 **What comes from uBlock Origin?** | Filters, the rules for single sites made from them, and the stand-ins in [`noop/`](noop). The code that runs these rules is in one file and uses the same function names, so that the filters work | [`scriptlets/run.js`](scriptlets/run.js) and the first line of each numbered file |
 | 🎮 **What comes from TwitchAdSolutions?** | The method that keeps ads out of Twitch streams. No code was copied and no library was added | [`twitch.js`](twitch.js), [NOTICE.md](NOTICE.md) |
 | ⚖️ **Is the license kept?** | Yes. AdShield is under GPL-3.0, its complete source code is public, and the notices are included in every release | [LICENSE](LICENSE), [NOTICE.md](NOTICE.md) |
 | 📦 **Is there hidden code?** | No. Nothing is minified or loaded from the internet, and there is no build step: the files in a release are the ones you see here | [Privacy](#-private-and-you-can-check-it) |
@@ -401,11 +402,12 @@ This section is for the people who review extensions and repositories at GitHub,
 | 🧪 [tryblock.org](https://tryblock.org/adblock-test) | **12 of 12** on all three levels ¹ |
 | 🪟 Pop-ups, redirects and walls | **21 of 21** own scenarios, including sign-in windows that must stay open |
 | 🎮 Twitch, two live channels ³ | **0 seconds of ads** in 50 seconds, 13 and 14 without AdShield |
-| ⚡ Time to hide an ad | **about 12 ms**, and about 9 ms on the next pages of the same site |
+| ⚡ Time to hide an ad | **about 11 ms** on a new site, 34 ms on a very busy page ⁵ |
+| 👁️ Usual ad boxes drawn before they are hidden | **14 of 120** first visits, 120 of 120 in version 3.7.0 ⁵ |
 | ⏱️ Added page load time | **about 20 ms** on a test page with 6,000 elements and 8 frames |
 | 🔘 Turning protection on or off | **about 4 ms** ² |
 
-<sub>Measured in December 2026 with Chromium 159 on Windows 11, median values. Hiding time is counted from the moment the page starts running, with a server that answers in 100 ms. Two of the items missed on turtlecute.org are `ads.js` and `pagead.js`, files of the test site itself. Blocking every file with such names triggers "disable your ad blocker" walls on ordinary sites, so AdShield leaves them alone.</sub>
+<sub>Measured in December 2026 with Chromium 159 on Windows 11, median values. Hiding time is counted from the moment the page starts running. Two of the items missed on turtlecute.org are `ads.js` and `pagead.js`, files of the test site itself. Blocking every file with such names triggers "disable your ad blocker" walls on ordinary sites, so AdShield leaves them alone.</sub>
 
 <sub>¹ tryblock.org shows drawings of ads and checks whether they are hidden. It does not open real pop-ups or redirects: its pop-up item reports success after any click, and its redirect drawing is hidden by a filter written for that page. The real protection is checked by our own scenarios with real tabs.</sub>
 
@@ -413,7 +415,9 @@ This section is for the people who review extensions and repositories at GitHub,
 
 <sub>³ Version 3.4.0, Chromium 161, one run on December 24, 2026, signed out. The player was asked to be of the kind that gets ads most often. Run it yourself: `python tests/twitch_test.py --live`.</sub>
 
-<sub>⁴ Version 3.6.0, Chromium 161. The third item is a bait box: uBlock Origin leaves such boxes visible on purpose, because sites use them to find ad blockers.</sub>
+<sub>⁴ Version 3.6.0, Chromium 161. The third item is a bait box: uBlock Origin leaves such boxes visible on purpose, because sites use them to find ad blockers. Version 3.8.0 has the same result.</sub>
+
+<sub>⁵ Version 3.8.0, Chromium 161, December 30, 2026, local test pages with a server that answers in 50 ms. The drawing test has no such delay.</sub>
 
 ### 🤖 Check it yourself
 

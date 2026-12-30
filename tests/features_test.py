@@ -7,9 +7,9 @@ connection: then the built-in lists have to do the work.
 To run it locally:
     pip install playwright
     playwright install chromium
-    python tests/features_test.py [--offline] [blocking] [pages] [updates] [lists] [menu]
+    python tests/features_test.py [--offline] [--shard=1/3] [blocking] [engine] [pages] [updates] [lists] [menu]
 
-The parts do not depend on each other and can run at the same time.
+The parts do not depend on each other and can run at the same time. --shard divides the regional lists of the part "lists".
 """
 import json
 import sys
@@ -23,7 +23,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 OFFLINE = '--offline' in sys.argv
-PARTS = [x for x in sys.argv[1:] if x[0] != '-'] or ['blocking', 'pages', 'updates', 'lists', 'menu']
+PARTS = [x for x in sys.argv[1:] if x[0] != '-'] or ['blocking', 'engine', 'pages', 'updates', 'lists', 'menu']
+SHARD, SHARDS = next((tuple(map(int, x[8:].split('/'))) for x in sys.argv if x.startswith('--shard=')), (1, 1))
 AD_HOSTS = ['securepubads.g.doubleclick.net', 'b.scorecardresearch.com', 'app.secureprivacy.ai']
 HTML = """<!doctype html><title>Page</title><body style="margin:0">
 <ins class="adsbygoogle box" id="ad" data-ad-slot="1">ad</ins><div class="floating-ad box">ad</div><div id="plain" class="story box">story</div>
@@ -50,6 +51,8 @@ class Site(BaseHTTPRequestHandler):
         Site.visited.append('http://' + self.headers['Host'] + self.path)
         body = {
             '/wall': HTML + '<div id="wall" style="position:fixed;inset:0;background:#fff">Please disable your ad blocker</div>',
+            '/paint': '<!doctype html><title>x</title><body><p>text</p><div class="ad-wrapper" id="box" style="width:300px;height:250px;background:red">ad</div>'
+                      '<script>window.drawn = 0; const look = (n) => requestAnimationFrame(() => setTimeout(() => { if (box.offsetHeight) window.drawn = 1; if (n) look(n - 1); })); look(5)</script>',
             '/trap': HTML + '<a id="trap" href="http://trap.example/" style="position:fixed;inset:0;opacity:0"></a>',
         }.get(self.path.split('?')[0], HTML).replace('ADTAB', Site.ad_tab).encode()
         self.send_response(200)
@@ -160,6 +163,79 @@ def main():
             run('resumeIfDue()')
             check('pause ends by itself', paused and not loads(ad))
 
+        if 'engine' in PARTS:
+            # ---------- Reading filters ----------
+            compiled = lambda text: run('(t) => compileSelector(modern(t))', text)
+            steps = lambda text: (lambda x: x and json.loads(x)['steps'])(compiled(text))
+            check('plain CSS stays as it is', compiled('div:has(> .ad):not(.b, .c)') == 'div:has(> .ad):not(.b, .c)')
+            check('text inside of :has()', steps('a:has(p:has-text(Ad)) > b') == [['css', 'a'], ['if', [['css', 'p'], ['has-text', 'Ad']]], ['css', ' > b']], steps('a:has(p:has-text(Ad)) > b'))
+            check('text inside of :not()', steps('a:not(:has-text(Ad))') == [['css', 'a'], ['if-not', [['has-text', 'Ad']]]], steps('a:not(:has-text(Ad))'))
+            check('own style of a filter', compiled('div.x:style(top: 0)') == 'div.x{top: 0}' and compiled('div:style(background: url(x))') == '')
+            check('names for the lookup', run("['a:not(.b, .c).d', '.x:not([style=\"a, b\"])', '.a, .b', '[data-ad=\"1\"]', 'div:not(.z)'].map(selectorToken)") == ['.d', '.x', '', '[data-ad', ''])
+            made = run('''async (text) => { const r = await convertLists([text]); return { rules: r.rules, cosmetic: r.cosmetic, rejected: [...r.rejected] }; }''', '\n'.join([
+                '||one.example^$script,3p', '||one.example^$third-party,script,badfilter', # another order and another name of the same options
+                '||two.example^$script,domain=shop.*', '@@*$ghide,domain=calm.example|quiet.*', '/bait-$popup,3p', '*$popup,domain=pop.example',
+                '||three.example^', '||three.example/lib.js$script,redirect-rule=noopjs', '||free.example/lib.js$script,redirect-rule=noopjs',
+                "||four.example^$csp=script-src 'self'", '||five.example^$csp=report-uri /x', '/x[0-9]{9}/$script,to=com', 'six.example##.k {top: 0 !important}']))
+            by = lambda key, value: [r for r in made['rules'] if value in json.dumps(r['condition'].get(key, ''))]
+            check('$badfilter in any order', not by('requestDomains', 'one.example'))
+            check('sites with any ending', by('requestDomains', 'two.example') and {'shop.com', 'shop.co.uk', 'shop.de'} <= set(by('requestDomains', 'two.example')[0]['condition']['initiatorDomains']))
+            check('sites without general filters', made['cosmetic']['noGeneric'] == ['calm.example', 'quiet.*'], made['cosmetic']['noGeneric'])
+            check('patterns for tabs', made['cosmetic']['popupRules'] == ['* pop.example -', '/bait- - 3'], made['cosmetic']['popupRules'])
+            check('a stand-in only for what is blocked anyway', [r['condition']['urlFilter'] for r in made['rules'] if r['action']['type'] == 'redirect'] == ['||three.example/lib.js'])
+            check('security policies', [r['condition']['requestDomains'] for r in made['rules'] if r['action']['type'] == 'modifyHeaders'] == [['four.example']])
+            check('endings of addresses', by('requestDomains', 'com') and by('requestDomains', 'com')[0]['condition']['requestDomains'] == ['com'])
+            check('a style next to its selector', made['cosmetic']['specific']['six.example'] == ['.k{top: 0 !important}'])
+            tab = lambda line, url, opener='news.example': run('([l, u, o]) => matchesTabRule(readTabRules([l].flat()), u, o)', [line, url, opener])
+            check('tabs by their address', tab('||bad.example^*go= - -', 'https://a.bad.example/x?go=1') and not tab('||bad.example^ - -', 'https://notbad.example/') and not tab('/x| - -', 'https://a.example/x?y')
+                  and tab('* news.example -', 'https://any.example/') and not tab('* news.example -', 'https://any.example/', 'other.example') and not tab('* news.example -', 'https://www.news.example/')
+                  and not tab(['/ad/ - -', '@||good.example^ - -'], 'https://good.example/ad/') and not tab('/ad/ ~news.example -', 'https://x.example/ad/'))
+
+            # ---------- The same on pages ----------
+            run("(text) => setFilters(text)", 'news.example##.card:has(b:has-text(Sponsored))\nnews.example##.story {color: rgb(1, 2, 3)}\n@@*$ghide,domain=calm.example')
+            opened()
+            check('a box by the text inside of it', not shown('#ad') and page.evaluate("getComputedStyle(document.querySelector('.card')).display") == 'none' and shown('#good'))
+            check('the style of a filter is used', page.evaluate("getComputedStyle(document.querySelector('.story')).color") == 'rgb(1, 2, 3)')
+            opened(site='calm.example')
+            check('no general filters where they do harm', shown('#ad'))
+            opened()
+            run("(text) => setFilters(text)", '')
+
+            # ---------- Hidden before it is drawn ----------
+            late = 0
+            for i in range(8):
+                page.goto(f'http://first-visit-{i}.example/paint')
+                wait(250)
+                late += page.evaluate('window.drawn')
+            # The styles race against the first frame: measured 14 of 120 drawn, and 120 of 120 in version 3.7.0.
+            check('usual ad boxes are mostly not drawn on a first visit', late <= 4, f'{late} of 8 were')
+
+            # ---------- Lists without changes ----------
+            if not OFFLINE:
+                state = "chrome.storage.local.get(['lists', 'appliedRules']).then((s) => [BASE.map((g) => s.lists[g].changed), s.appliedRules, Math.min(...BASE.map((g) => s.lists[g].updated))])"
+                before = run(state)
+                run('updateOnce()')
+                after = run(state)
+                same = [a == b for a, b in zip(before[0], after[0])]
+                check('lists without changes are not converted again', sum(same) >= 2 and after[2] > before[2] and (not all(same) or before[1] == after[1]), same)
+
+            # ---------- Actions for single sites, each run as on its page ----------
+            code = (ROOT / 'scriptlets/run.js').read_text('utf-8')
+            def acts(rules, script, site='act.example', after=''):
+                page.goto(f'http://{site}/')
+                page.evaluate(after or '0')
+                page.evaluate('(code) => { (0, eval)(code); }', f"globalThis.adshieldFix = [{json.dumps(rules)}, {json.dumps([[site, list(range(len(rules)))]])}, []];\n{code}")
+                return page.evaluate(script)
+            check('clicks "reject" of a cookie banner', acts([['trusted-click-element', '.open, 50, #no', '!cookie:choice']], "new Promise((r) => setTimeout(() => r(window.log), 700))",
+                  after="window.log = []; for (const [c, i] of [['open', 'a1'], ['x', 'no'], ['x', 'yes']]) { const b = document.createElement('button'); b.className = c; b.id = i; b.onclick = () => log.push(i); document.body.append(b); }") == ['a1', 'no'])
+            check('no click after a choice was made', acts([['trusted-click-element', '#no', '!cookie:choice']], "new Promise((r) => setTimeout(() => r(window.log), 400))",
+                  after="document.cookie = 'choice=1'; window.log = []; const b = document.createElement('button'); b.id = 'no'; b.onclick = () => log.push(1); document.body.append(b)") == [])
+            check('changes an argument', acts([['trusted-replace-argument', 'JSON.parse', '0', 'repl:/"wall":true/"wall":false/', 'condition', 'wall']], "[JSON.parse('{\"wall\":true}').wall, JSON.parse('{\"a\":1}').a]") == [False, 1])
+            check('changes an answer', acts([['trusted-replace-fetch-response', '"ads"', '"no"', 'data'], ['trusted-replace-xhr-response', '/story/g', 'tale', 'xhr']],
+                  "(async () => { const x = new XMLHttpRequest(); x.open('GET', '/xhr', false); x.send(); return [(await (await fetch('/data')).text()), x.responseText.includes('tale'), (await (await fetch('/other')).text()).includes('story')]; })()")[1:] == [True, True])
+            check('answers with a given length', acts([['prevent-fetch', 'adsbygoogle', 'length:2000'], ['trusted-prevent-xhr', 'vast', '<VAST/>']],
+                  "(async () => { const x = new XMLHttpRequest(); x.open('GET', '/vast'); await new Promise((r) => { x.onload = r; x.send(); }); return [(await (await fetch('/adsbygoogle.js')).text()).length, x.responseText]; })()") == [2000, '<VAST/>'])
+
         if 'pages' in PARTS:
             # ---------- Tabs, traps and walls ----------
             Site.ad_tab = run("loadPopups().then((l) => l[0].split('\\n').find((d) => /^[a-z]{6,}\\.com$/.test(d)))")
@@ -190,7 +266,7 @@ def main():
             # The first rules that set a constant, each on an invented page at the address of a real site.
             fixes = run("""async () => {
               const found = [];
-              for (let i = 0; i < FIX_FILES; i++) {
+              for (let i = 0; i < FIXES.ads.files; i++) {
                 const text = await (await fetch(chrome.runtime.getURL(`scriptlets/${i}.js`))).text();
                 const common = JSON.parse('[' + (await (await fetch(chrome.runtime.getURL('scriptlets/common.js'))).text()).split('push([')[1].split('\\n]);')[0] + ']');
                 const at = text.indexOf('[[\\n'), [own, sites] = JSON.parse(text.slice(at).trim().slice(0, -1).replace(/\\[\\n+\\]/, '[]'));
@@ -215,7 +291,7 @@ def main():
                 works.append(page.evaluate('(n) => window[n] === true', name))
             check('fixes run on their sites', len(works) > 5 and all(works), ', '.join(f'{s} {n}' for (s, n), ok in zip(fixes, works) if not ok) or len(works))
             opened()
-            check('fixes stay away from other sites', page.evaluate("typeof adshieldFix === 'undefined'") and run("fixFiles('news.example')") is None)
+            check('fixes stay away from other sites', page.evaluate("typeof adshieldFix === 'undefined'") and run("Object.keys(FIXES).every((g) => fixFiles(g, 'news.example') === null)"))
 
             # ---------- Element picker ----------
             run("async () => { const [tab] = await chrome.tabs.query({ url: '*://news.example/*' }); await startPicker(tab.id); }")
@@ -271,6 +347,8 @@ def main():
             if not OFFLINE:
                 bad = []
                 for i, lang in enumerate(run('CATALOG.map((c) => c.lang)')):
+                    if i % SHARDS != SHARD - 1:
+                        continue
                     problem = run("""async (i) => {
                       const list = CATALOG[i];
                       try {

@@ -22,15 +22,18 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 GROUPS = ['ads', 'privacy', 'cookies', 'annoyances']
 DOMAIN_KEYS = ['requestDomains', 'excludedRequestDomains', 'initiatorDomains', 'excludedInitiatorDomains']
-FIX_FILES = 24
-COMMON_FROM = 4  # a rule used in so many of them is kept in common.js
+# Fixes for single sites, by the switch that turns them on: (start of the file names, number of files)
+FIXES = {'ads': ('', 24), 'cookies': ('c', 16), 'annoyances': ('a', 8)}
+COMMON_FROM = 4  # a rule used in so many files of the first group is kept in common.js
 
-# Runs in the service worker. uBlock Origin lists of the first two groups also bring fixes for single sites.
+# Runs in the service worker. uBlock Origin lists also bring fixes for single sites.
 CONVERT = """async ([group, before]) => {
   LIST_URLS[group] = LIST_URLS[group].filter((url) => !url.startsWith(HAGEZI));
   const texts = await downloadGroup(group);
   const { rules, cosmetic } = await convertLists(texts, 0, before ? await downloadGroup(before) : []);
-  const fixes = ['ads', 'privacy'].includes(group) ? texts.filter((_, i) => LIST_URLS[group][i].startsWith(UBO)) : [];
+  const own = (text) => new Set(before ? text.split('\\n').filter((line) => !skip.has(line)) : text.split('\\n'));
+  const skip = new Set(before ? (await downloadGroup(before)).flatMap((text) => text.split('\\n')) : []);
+  const fixes = texts.map((text) => [...own(text)].filter((line) => line.includes('#+js(')).join('\\n'));
   return JSON.stringify({ rules, cosmetic, fixes });
 }"""
 READ_BACK = """async () => {
@@ -129,7 +132,7 @@ def pack_sites(sites):
 
 def pack_cosmetic(cosmetic):
     index = '\n'.join(token if selectors == [token] else '\t'.join([token, *selectors]) for token, selectors in cosmetic['index'].items())
-    rest = {k: cosmetic[k] for k in ('always', 'globalExcept', 'noHide', 'noGeneric')}
+    rest = {k: cosmetic[k] for k in ('always', 'globalExcept', 'noHide', 'noGeneric', 'popupRules')}
     return {**rest, 'index': index, 'specific': pack_sites(cosmetic['specific']), 'except': pack_sites(cosmetic['except'])}
 
 
@@ -153,9 +156,39 @@ ALIASES = {
     'ra': 'remove-attr', 'rc': 'remove-class', 'cookie-remover': 'remove-cookie',
     'nano-sib': 'nano-setInterval-booster', 'adjust-setInterval': 'nano-setInterval-booster',
     'nano-stb': 'nano-setTimeout-booster', 'adjust-setTimeout': 'nano-setTimeout-booster',
+    'trusted-rpfr': 'trusted-replace-fetch-response', 'replace-fetch-response': 'trusted-replace-fetch-response',
+    'trusted-rpla': 'trusted-replace-argument',
 }
+# These sites have an own script here (youtube.js) or answers that are too large to be searched each time.
+NO_REPLACE = re.compile(r'(?:^|\.)(?:youtube|youtube-nocookie|facebook)\.')
 FIX = re.compile(r'^(.*?)#(@?)#\+js\((.*)\)$')
 SITE = re.compile(r'^[a-z0-9_.-]+(?:\.\*)?$')
+
+
+# The lists also close cookie banners by agreeing to everything. AdShield never does that for its user: it only presses
+# buttons that say no, or yes to what is necessary. Everything unclear is left out, and such a banner is only hidden.
+REFUSES = re.compile(r'reject|den[yi]|declin|refus|rifiut|rechaz|necess|essential|ablehn|disagree|disallow|notwendig|without|opt-?out|bntno|btn_no|odm[ií]t|weiger|-rall-|no, thank|do not sell', re.I)
+AGREES = re.compile(r'accept|allow|agree|grant|consent(?:ed|given)|akzept|zustimm|accett|acept|aceit', re.I)
+AGREED = re.compile(r'^(?:accept\w*|allow\w*|agree\w*|grant\w*|consent\w*|gived?|given|all|yes)$', re.I)
+# What a site may only do with consent, and a value that gives it: {"necessary":true,"marketing":true}.
+EXTRAS = r'(?:market|analy|statist|advert|\bads?\b|ad_|target|track|perform|preferen|personal|social|third|optional|functional|profil|measure)'
+ON = r'(?:true|1|yes|y|on|ok|allow\w*|accept\w*|grant\w*|agree\w*)'
+GIVES_MORE = re.compile(EXTRAS + r'[\w\s.-]*(?:["\']|%22)?\s*(?::|=|%3A|%3D)\s*(?:["\']|%22)?' + ON + r'\b', re.I)
+IS_ON = re.compile('^' + ON + '$', re.I)
+
+
+def gives_consent(arguments):
+    name, *rest = arguments
+    if name == 'trusted-click-element':
+        return not REFUSES.search(rest[0])
+    if re.search(r'set-(?:cookie|local-storage-item|session-storage-item)', name) and len(rest) > 1:
+        key, value = rest[:2]
+        if GIVES_MORE.search(value) or (IS_ON.match(value) and re.search(EXTRAS, key, re.I) and not REFUSES.search(key)):
+            return True
+        if REFUSES.search(value) or REFUSES.search(key):
+            return False
+        return bool(AGREED.match(value) or AGREES.search(value) or (IS_ON.match(value) and re.search('consent|opt-?_?in\b|' + AGREES.pattern, key, re.I)))
+    return 'accept' in ' '.join(rest).lower() and name == 'replace-node-text'
 
 
 def split_arguments(text):
@@ -192,13 +225,13 @@ def base36(n):
     return digits
 
 
-def file_of(site):
+def file_of(site, files):
     """The same choice as in fixFiles() in background.js."""
     p = site.split('.')
-    return js_hash(p[-3] if len(p) > 2 and len(p[-1]) == 2 and len(p[-2]) <= 3 else p[-2]) % FIX_FILES
+    return js_hash(p[-3] if len(p) > 2 and len(p[-1]) == 2 and len(p[-2]) <= 3 else p[-2]) % files
 
 
-def build_fixes(texts):
+def build_fixes(texts, group):
     known = set(re.findall(r"^    '?([a-zA-Z][\w.-]*)'?(?=\(|: )", (ROOT / 'scriptlets/run.js').read_text('utf-8').split('const S = {')[1].split('\n  };')[0], re.M))
     fixes, never = defaultdict(list), defaultdict(list)
     lines = dict.fromkeys(line.strip() for text in texts for line in text.split('\n'))
@@ -210,7 +243,7 @@ def build_fixes(texts):
         if arguments:
             name = arguments[0].removesuffix('.js')
             arguments[0] = ALIASES.get(name, name)
-            if arguments[0] not in known:
+            if arguments[0] not in known or (group == 'cookies' and not m[2] and gives_consent(arguments)):
                 continue
         for site in m[1].split(','):
             site = site.strip()
@@ -219,54 +252,69 @@ def build_fixes(texts):
             site = site.removeprefix('~')
             if not SITE.match(site) or '.' not in site or not (arguments or target is never):
                 continue
+            if arguments and arguments[0].startswith('trusted-replace-') and NO_REPLACE.search(site):
+                continue
             if arguments not in target[site]:
                 target[site].append(arguments)
     return fixes, never
 
 
-def save_fixes(texts):
-    fixes, never = build_fixes(texts)
-    folder = ROOT / 'scriptlets'
-    for old in folder.glob('[0-9]*.js'):
-        old.unlink()
+def save_fixes(group, texts):
+    prefix, files = FIXES[group]
+    fixes, never = build_fixes(texts, group)
+    write = lambda name, text: (ROOT / 'scriptlets' / name).write_text(text, 'utf-8', newline='\n')
     used = defaultdict(dict)  # number of the file -> its rules, in order
     count = Counter()
     for site, rules in sorted(fixes.items()):
         for text in map(compact, rules):
-            if text not in used[file_of(site)]:
-                used[file_of(site)][text] = True
+            if text not in used[file_of(site, files)]:
+                used[file_of(site, files)][text] = True
                 count[text] += 1
-    common = sorted(text for text, files in count.items() if files >= COMMON_FROM)
+    common = sorted(text for text, n in count.items() if n >= COMMON_FROM) if group == 'ads' else []
     head = '// Generated from the uBlock Origin filter lists (GPL-3.0) by tools/build_lists.py - do not edit.\n'
-    write = lambda name, text: (folder / name).write_text(text, 'utf-8', newline='\n')
-    write('common.js', head + '// Rules used in many of the numbered files. Read by run.js together with one of them.\n'
-          'globalThis.adshieldFix.push([\n' + ',\n'.join(common) + '\n]);\n')
-    for number in range(FIX_FILES):
-        own = [text for text in used[number] if count[text] < COMMON_FROM]
+    if group == 'ads':
+        write('common.js', head + '// Rules used in many of the numbered files. Read by run.js together with one of them.\n'
+              'globalThis.adshieldFix.push([\n' + ',\n'.join(common) + '\n]);\n')
+    shared = set(common)
+    for number in range(files):
+        own = [text for text in used[number] if text not in shared]
         place = {text: i for i, text in enumerate(own + common)}
         parts = []
         for source in (fixes, never):
             groups = defaultdict(list)
             for site, rules in sorted(source.items()):
-                if file_of(site) != number:
+                if file_of(site, files) != number:
                     continue
                 # An exception without a rule in these files has nothing to except. -1 stands for all rules.
                 numbers = tuple(place[compact(r)] if r else -1 for r in rules if not r or compact(r) in place)
                 if numbers:
                     groups[numbers].append(site)
             parts.append(compact([[' '.join(names), numbers] for numbers, names in groups.items()]))
-        write(f'{number}.js', head + '// Read by run.js, which is always inserted right after this file and common.js.\n'
+        write(f'{prefix}{number}.js', head + '// Read by run.js, which is always inserted right after this file.\n'
               'globalThis.adshieldFix = [[\n' + ',\n'.join(own) + '\n], ' + ', '.join(parts) + '];\n')
     hashes = sorted({js_hash(site) & 0xffffff for site in fixes})
-    steps = [b - a for a, b in zip([0, *hashes], hashes)]
-    write(
-        'sites.js', "'use strict';\n// Generated by tools/build_lists.py: which sites have fixes in the numbered files. Their names are in those files;\n"
+    print(f'scriptlets/{prefix}*.js: {sum(map(len, fixes.values())):,} fixes for {len(fixes):,} sites')
+    return ' '.join(base36(b - a) for a, b in zip([0, *hashes], hashes))
+
+
+def save_all_fixes(texts):
+    for old in (ROOT / 'scriptlets').glob('*[0-9].js'):
+        old.unlink()
+    sites = {g: save_fixes(g, texts[g]) for g in FIXES}
+    (ROOT / 'scriptlets/sites.js').write_text(
+        "'use strict';\n// Generated by tools/build_lists.py: which sites have fixes in the numbered files. Their names are in those files;\n"
         '// here are only the last 24 bits of hash(name), sorted, each as the difference to the one before.\n'
         '// Two names with the same bits do no harm: the file is then loaded, and it has nothing for that site.\n'
-        f"const FIX_FILES = {FIX_FILES};\nconst FIXED_SITES = new Set();\n"
-        "'" + ' '.join(map(base36, steps)) + "'\n"
-        "  .split(' ').reduce((sum, step) => { sum += parseInt(step, 36); FIXED_SITES.add(sum); return sum; }, 0);\n")
-    print(f'scriptlets/: {sum(map(len, fixes.values())):,} fixes for {len(fixes):,} sites')
+        'const FIXES = {\n' + ''.join(f"  {g}: {{ prefix: '{FIXES[g][0]}', files: {FIXES[g][1]}, sites: '{sites[g]}' }},\n" for g in FIXES) + '};\n'
+        '// Read when the first page is opened. A sorted array takes a tenth of the memory of a set.\n'
+        'function fixedSites(group) {\n'
+        '  const list = FIXES[group];\n'
+        "  if (typeof list.sites === 'string') {\n"
+        '    let sum = 0;\n'
+        "    list.sites = Uint32Array.from(list.sites.split(' '), (step) => (sum += parseInt(step, 36)));\n"
+        '  }\n'
+        '  return list.sites;\n'
+        '}\n', 'utf-8', newline='\n')
 
 
 # ---------- Everything together ----------
@@ -281,7 +329,7 @@ def main():
     save('domains', pack_domains({'a': set(whole['ads']), 'p': set(whole['privacy']), 'u': set(cosmetic['ads']['popups']), 'v': set(cosmetic['privacy']['popups'])}))
     save('rules', '\n\n'.join(pack_rules(rules[g], g in whole) for g in GROUPS))
     save('cosmetic', compact({g: pack_cosmetic(cosmetic[g]) for g in GROUPS}))
-    save_fixes([text for g in GROUPS for text in done[g]['fixes']])
+    save_all_fixes({'ads': done['ads']['fixes'] + done['privacy']['fixes'], 'cookies': done['cookies']['fixes'], 'annoyances': done['annoyances']['fixes']})
     print('rules:', {g: len(rules[g]) for g in GROUPS})
 
     with Browser() as browser:

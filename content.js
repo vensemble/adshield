@@ -1,6 +1,6 @@
 // AdShield - https://github.com/vensemble/adshield
 // Copyright (C) 2026 vensemble and AdShield contributors. SPDX-License-Identifier: GPL-3.0-only. See NOTICE.md
-// Collects the classes, ids, link domains and attributes used on the page;
+// Collects the classes, ids, link domains and own tags used on the page;
 // the service worker hides the elements that belong to ads.
 (async () => {
   // Tiny invisible frames (counters, cookie sync) are left alone until they grow.
@@ -13,7 +13,6 @@
   }
 
   const MAX_TOKENS = 20000;
-  const COMMON_ATTRS = new Set(['id', 'class', 'href', 'src', 'style', 'title', 'alt', 'width', 'height', 'type', 'name', 'target', 'rel']);
   let observer;
   let stopped = false;
   function stop() {
@@ -79,8 +78,7 @@
   if (window === window.top) for (const ms of [1500, 4000, 8000]) setTimeout(() => requestIdleCallback(removeWall), ms);
 
   // Everything is reported once. Raw values are remembered, so a repeated one costs a single lookup.
-  const ids = new Set(), classLists = new Set(), links = new Set(), classes = new Set(), tags = new Set();
-  const attrs = new Set(COMMON_ATTRS), hosts = new Set([location.hostname]);
+  const ids = new Set(), classLists = new Set(), classes = new Set(), tags = new Set(), hosts = new Set([location.hostname]);
   let count = 0;
   let fresh = [];
   let roots = [];
@@ -94,25 +92,31 @@
     fresh.push(token);
     count++;
   }
-  function collect(el) {
-    const tag = el.localName;
-    if (isNew(tags, tag) && tag.includes('-')) note('<' + tag);
-    if (!el.hasAttributes()) return;
-    for (const name of el.getAttributeNames()) {
-      if (name === 'class') {
-        const value = el.getAttribute('class');
-        if (value && isNew(classLists, value)) {
-          for (const c of value.split(/[ \t\n\f\r]+/)) if (c && isNew(classes, c)) note('.' + c);
-        }
-      } else if (name === 'id') {
-        const id = el.getAttribute('id');
-        if (id && isNew(ids, id)) note('#' + id);
-      } else if (name === 'href') {
-        if (tag !== 'a') continue;
-        const value = el.getAttribute('href'); // el.hostname parses the address: only once for each
-        if (value.includes('//') && isNew(links, value) && isNew(hosts, el.hostname)) note('@' + el.hostname);
-      } else if (isNew(attrs, name)) note('[' + name);
+  // 'https://user.example:80/path' -> 'user.example'. Cutting the text is many times faster than el.hostname, which parses the address.
+  function hostIn(address) {
+    const from = address.indexOf('//') + 2;
+    if (from < 2) return '';
+    let end = from;
+    for (; end < address.length; end++) {
+      const c = address.charCodeAt(end);
+      if (c === 47 || c === 58 || c === 63 || c === 35) break; // / : ? #
     }
+    return address.slice(from, end).toLowerCase();
+  }
+  // Runs for every element of every page: only what is looked up by the service worker is read.
+  function collect(el) {
+    const list = el.getAttribute('class');
+    if (list && isNew(classLists, list)) {
+      for (const c of list.split(/[ \t\n\f\r]+/)) if (c && isNew(classes, c)) note('.' + c);
+    }
+    const id = el.getAttribute('id');
+    if (id && isNew(ids, id)) note('#' + id);
+    const tag = el.localName;
+    if (tag === 'a') {
+      const address = el.getAttribute('href');
+      const host = address && hostIn(address);
+      if (host && isNew(hosts, host)) note('@' + host);
+    } else if (isNew(tags, tag) && tag.includes('-')) note('<' + tag);
   }
 
   // Long pages are scanned in short slices, to avoid jank.
@@ -156,7 +160,6 @@
     flush();
     if (count > MAX_TOKENS) observer?.disconnect();
     if (classLists.size > MAX_TOKENS) classLists.clear();
-    if (links.size > MAX_TOKENS) links.clear();
   }
   function scanAll() {
     work = [document];
@@ -203,17 +206,18 @@
 
   if (document.readyState === 'loading') {
     // The page is still arriving: look through each new part, then once more through the whole page.
-    // Only in idle moments, so a page that arrives at once is not held up.
-    let timer;
-    const later = (ms) => { timer = setTimeout(() => requestIdleCallback(next, { timeout: 200 }), ms); };
+    // The first looks do not wait for an idle moment: a busy page has none, and its first ads would be drawn.
+    let timer, looks = 0;
+    const later = (ms) => { timer = setTimeout(() => (looks > 4 ? requestIdleCallback(next, { timeout: 100 }) : next()), ms); };
     function next() {
       if (stopped || observer) return;
+      looks++;
       walker ??= walk(document);
       advance(performance.now() + SLICE_MS / 2);
       flush();
-      later(60);
+      later(looks > 2 ? 60 : 15);
     }
-    later(20);
+    later(5);
     document.addEventListener('DOMContentLoaded', () => { clearTimeout(timer); watch(); }, { once: true });
   } else watch();
 })();

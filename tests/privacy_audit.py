@@ -63,6 +63,10 @@ def main():
             args=[f'--disable-extensions-except={ROOT}', f'--load-extension={ROOT}'])
         context.on('request', lambda r: requests.append(r) if r.service_worker else None)
         worker = context.service_workers[0] if context.service_workers else context.wait_for_event('serviceworker')
+        for _ in range(100):  # the built-in lists are still being set up right after the installation
+            if worker.evaluate("chrome.storage.local.get(['applied', 'scripts']).then((s) => !!s.applied && !!s.scripts)"):
+                break
+            context.pages[0].wait_for_timeout(200)
         page = context.new_page()
         page.route('**/*', lambda r: r.fulfill(body=PAGE, content_type='text/html'))
         for path in ('', 'account?id=4711', 'next'):

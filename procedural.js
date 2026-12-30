@@ -9,10 +9,33 @@ function runProcedural(rules) {
     const m = /^\/(.+)\/([imsu]*)$/s.exec(p);
     return m ? new RegExp(m[1], m[2]) : new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   };
+  const compile = (steps) => steps.map(([name, arg]) => STEPS[name](arg));
+  const find = (steps, from) => steps.reduce((els, step) => (els.length ? step(els) : els), from);
+  const style = (s, pseudo) => {
+    const [, name, value] = /^([\w-]+)\s*:\s*(.+)$/s.exec(s), re = pattern(/^\/.+\/[imsu]*$/s.test(value) ? value : `/^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$/`);
+    return (els) => els.filter((el) => re.test(getComputedStyle(el, pseudo).getPropertyValue(name)));
+  };
   const STEPS = {
     css: (s) => (els) => [...new Set(els.flatMap((el) => [...el.querySelectorAll(el === document ? s : `:scope${/^[\s>+~]/.test(s) ? '' : ' '}${s}`)]))],
     // The rest of a selector after a step: "div:has-text(ad) > a"
     is: (s) => (els) => els.filter((el) => el.matches(s)),
+    // "div:has(p:has-text(ad))": the inner steps start at each element
+    if: (steps) => { const inner = compile(steps); return (els) => els.filter((el) => find(inner, [el]).length); },
+    'if-not': (steps) => { const inner = compile(steps); return (els) => els.filter((el) => !find(inner, [el]).length); },
+    'matches-css': (s) => style(s), 'matches-css-before': (s) => style(s, '::before'), 'matches-css-after': (s) => style(s, '::after'),
+    'matches-attr': (s) => {
+      const [name, value] = s.split(/=(.*)/s).map((x) => x?.replace(/^"(.*)"$/s, '$1')), isName = pattern(/^\/.+\/$/.test(name) ? name : `/^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$/`);
+      const re = value ? pattern(value) : null;
+      return (els) => els.filter((el) => el.getAttributeNames().some((n) => isName.test(n) && (!re || re.test(el.getAttribute(n)))));
+    },
+    xpath: (s) => {
+      const query = document.createExpression(s);
+      return (els) => [...new Set(els.flatMap((el) => {
+        const found = query.evaluate(el, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE), out = [];
+        for (let i = 0; i < found.snapshotLength; i++) if (found.snapshotItem(i).nodeType === Node.ELEMENT_NODE) out.push(found.snapshotItem(i));
+        return out;
+      }))];
+    },
     'has-text': (s) => { const re = pattern(s); return (els) => els.filter((el) => re.test(el.textContent)); },
     'min-text-length': (n) => (els) => els.filter((el) => el.textContent.length >= n),
     'matches-path': (s) => { const re = pattern(s); return (els) => (re.test(location.pathname + location.search) ? els : []); },
@@ -30,14 +53,14 @@ function runProcedural(rules) {
   };
   const ready = [];
   for (const { steps, action, value } of rules) {
-    try { ready.push([steps.map(([name, arg]) => STEPS[name](arg)), ACTIONS[action](value)]); } catch { /* bad pattern */ }
+    try { ready.push([compile(steps), ACTIONS[action](value)]); } catch { /* bad pattern */ }
   }
   let timer, last = 0;
   function run() {
     timer = undefined;
     last = performance.now();
     for (const [steps, act] of ready) {
-      try { steps.reduce((els, step) => (els.length ? step(els) : els), [document]).forEach(act); } catch { /* bad selector */ }
+      try { find(steps, [document]).forEach(act); } catch { /* bad selector */ }
     }
   }
   const soon = () => { timer ??= setTimeout(run, Math.max(20, 400 - (performance.now() - last))); };

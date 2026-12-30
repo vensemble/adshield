@@ -63,17 +63,38 @@ const STAND_INS = {
   noopjs: 'noop.js', 'noop.js': 'noop.js', noopcss: 'noop.css', 'noop.css': 'noop.css', nooptext: 'noop.txt', 'noop.txt': 'noop.txt',
   empty: 'noop.txt', noopframe: 'noop.html', 'noop.html': 'noop.html', '1x1.gif': '1x1.gif', '1x1-transparent.gif': '1x1.gif',
   'ad_status.js': 'ad_status.js', // our own: for the player of YouTube
-  '2x2.png': '1x1.gif', '2x2-transparent.png': '1x1.gif',
+  '2x2.png': '1x1.gif', '2x2-transparent.png': '1x1.gif', '32x32.png': '1x1.gif', '32x32-transparent.png': '1x1.gif', '3x2.png': '1x1.gif',
+  noopjson: 'noop.json', 'noop.json': 'noop.json',
+  'noopmp3-0.1s': 'noop-0.1s.mp3', 'noop-0.1s.mp3': 'noop-0.1s.mp3', 'noopmp4-1s': 'noop-1s.mp4', 'noop-1s.mp4': 'noop-1s.mp4',
+  'noopvmap-1.0': 'noop-vmap1.xml', 'noop-vmap1.xml': 'noop-vmap1.xml', 'noopvast-2.0': 'noop-vast2.xml', 'noop-vast2.xml': 'noop-vast2.xml',
+  'noopvast-3.0': 'noop-vast3.xml', 'noop-vast3.xml': 'noop-vast3.xml', 'noopvast-4.0': 'noop-vast4.xml', 'noop-vast4.xml': 'noop-vast4.xml',
+  // From uBlock Origin. They look like the real scripts and do nothing, so players and pages that wait for them go on.
+  'google-ima.js': 'google-ima.js', 'google-ima3': 'google-ima.js',
+  'googletagservices_gpt.js': 'googletagservices_gpt.js', 'googletagservices.com/gpt.js': 'googletagservices_gpt.js',
+  'googletagmanager_gtm.js': 'googletagmanager_gtm.js', 'googletagmanager.com/gtm.js': 'googletagmanager_gtm.js',
+  'google-analytics_analytics.js': 'google-analytics_analytics.js', 'google-analytics.com/analytics.js': 'google-analytics_analytics.js',
+  'googlesyndication_adsbygoogle.js': 'googlesyndication_adsbygoogle.js', 'googlesyndication.com/adsbygoogle.js': 'googlesyndication_adsbygoogle.js',
+  'amazon_apstag.js': 'amazon_apstag.js', 'chartbeat.js': 'chartbeat.js', 'static.chartbeat.com/chartbeat.js': 'chartbeat.js',
+  'scorecardresearch_beacon.js': 'scorecardresearch_beacon.js', 'scorecardresearch.com/beacon.js': 'scorecardresearch_beacon.js',
+  'fingerprint2.js': 'fingerprint2.js', 'prebid-ads.js': 'prebid-ads.js', 'nobab2.js': 'nobab2.js',
+  'nofab.js': 'nofab.js', 'fuckadblock.js-3.2.0': 'nofab.js',
 };
 // A stronger rule wins. "important" rules win over every exception in the lists.
 const PRIORITY = { block: 1, redirect: 2, allow: 3, allowAllRequests: 4, important: 5 };
 // Selectors that need a script instead of plain CSS.
 const PROCEDURAL = /:(?:-abp-|has-text\(|contains\(|upward\(|matches-|xpath\(|min-text-length\(|watch-attr\(|others\(|style\(|remove|if\(|if-not\(|nth-ancestor\(|shadow\()/;
+// ":has(...)" and ":not(...)" are ordinary CSS, unless one of the steps below stands inside.
+const NESTED = /:(has|not|if|if-not)\(/y;
 // Procedural filters that procedural.js can run. ":style()" becomes ordinary CSS.
-const STEP = /:(has-text|contains|upward|matches-path|min-text-length|style|remove-attr|remove-class)\(/y;
+const STEP = /:(has-text|contains|upward|nth-ancestor|matches-path|matches-css(?:-before|-after)?|matches-attr|min-text-length|xpath|style|remove-attr|remove-class)\(/y;
 const ACTIONS = new Set(['remove-attr', 'remove-class']);
 const UNSAFE_CSS = /url\(|image-set|[\\{}<]|\/\*/i;
 const HOST = /^(?=.{3,253}$)[a-z0-9_-]+(\.[a-z0-9_-]+)+$/;
+const ENDING = /^[a-z][a-z0-9-]{1,30}$/; // "to=com" stands for every address that ends in .com
+// The browser has no "example.*": such a rule gets the endings that are really used by sites with changing addresses.
+const ENDINGS = ('com net org info io co to tv me cc ws xyz site online club top live pro app biz se ch at be ca in eu us jp cz de fr it es nl pl pt ru ua'
+  + ' co.uk com.br com.au co.jp co.in com.tr com.mx').split(' ');
+const everyEnding = (d) => (/^[a-z0-9_.-]+\.\*$/.test(d) ? ENDINGS.map((e) => d.slice(0, -1) + e) : [d]);
 const HOSTS_LINE = /^(?:0\.0\.0\.0|127\.0\.0\.1)\s+([\w.-]+)(?:\s*#.*)?$/; // hosts file format
 const SEPARATOR = /#@#|#\?#|#\$#|#%#|##/;
 const OPTIONS = /\$(~?[a-z0-9_][a-z0-9_-]*(?:=[^$]*)?(?:,.*)?)$/;
@@ -88,17 +109,44 @@ function puny(d) {
 }
 // The same text for rules that differ only in their domains.
 const ruleKey = (action, priority, cond) => JSON.stringify([action, priority, Object.entries(cond).sort(([a], [b]) => (a < b ? -1 : 1))]);
+const sameOptions = (list) => list.map((o) => {
+  const [, not, name, value = ''] = /^(~?)([^=]*)(=.*)?$/.exec(o);
+  return not + (ALIASES[name] ?? name.replace(/^from$/, 'domain')) + (/^=[^/]*\|/.test(value) ? '=' + value.slice(1).split('|').sort().join('|') : value);
+}).sort().join();
 const uniq = (a) => [...new Set(a)].sort();
 const add = (map, key, value) => {
   if (!map.has(key)) map.set(key, new Set());
   map.get(key).add(value);
 };
 
+// Index of the bracket that closes the one before "from", or -1.
+function closing(text, from) {
+  let quote = '';
+  for (let i = from, depth = 1; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\\') i++;
+    else if (quote) { if (c === quote) quote = ''; }
+    else if ((c === '"' || c === "'") && text.indexOf(c, i + 1) > 0) quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+// Leaves out what must not match: 'a:not(.b, .c) > d' -> 'a > d'.
+function withoutNot(sel) {
+  for (let i; (i = sel.indexOf(':not(')) >= 0;) {
+    const end = closing(sel, i + 5);
+    sel = sel.slice(0, i) + (end < 0 ? '' : sel.slice(end + 1));
+  }
+  return sel;
+}
+
 // A token the selector cannot match without: '.class', '#id', '@link domain', '<custom-tag',
 // '[attribute' or '~part of a class or id'. '' means unknown: such a selector is always inserted.
 function selectorToken(sel) {
-  if (/,|:is\(|:where\(/.test(sel)) return '';
-  const bare = sel.replace(/\[[^\]]*\]/g, '').replace(/:not\([^)]*\)/g, '');
+  if (/:is\(|:where\(/.test(sel)) return '';
+  const bare = withoutNot(sel.replace(/\[(?:"[^"]*"|'[^']*'|[^\]"'])*\]/g, ''));
+  if (bare.includes(',')) return '';
   const name = /[.#](?:\\[0-9a-f]{1,6}\s?|\\.|[\w-])+/i.exec(bare)?.[0];
   if (name) {
     return name.replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gi,
@@ -108,7 +156,7 @@ function selectorToken(sel) {
   if (link && !sel.includes(':not(')) return '@' + link[1];
   const tag = /^([a-z][a-z0-9]*-[a-z0-9-]*)/i.exec(bare);
   if (tag) return '<' + tag[1].toLowerCase();
-  for (const [, attr, value] of sel.replace(/:not\([^)]*\)/g, '').matchAll(/\[([\w-]+)(?:[\^*$~|]?="?([^"\]]*))?/g)) {
+  for (const [, attr, value] of withoutNot(sel).matchAll(/\[([\w-]+)(?:[\^*$~|]?="?([^"\]]*))?/g)) {
     const name = attr.toLowerCase();
     if (name === 'id' || name === 'class') {
       const word = (value ?? '').split(/\s+/).sort((a, b) => b.length - a.length)[0];
@@ -121,26 +169,26 @@ function selectorToken(sel) {
 // Older ways to write the same selector.
 const modern = (sel) => sel.trim().replaceAll(':-abp-has(', ':has(').replaceAll(':-abp-contains(', ':has-text(').replace(/:remove\(\)$/, '');
 
-// Index of the bracket that closes the one before "from", or -1.
-function closing(text, from) {
-  for (let i = from, depth = 1; i < text.length; i++) {
-    if (text[i] === '\\') i++;
-    else if (text[i] === '(') depth++;
-    else if (text[i] === ')' && --depth === 0) return i;
-  }
-  return -1;
-}
 // 'div:has-text(Ad) > a' -> '{"steps":[["css","div"],["has-text","Ad"],["css"," > a"]],"action":"hide"}'
 // 'div:style(top: 0)' -> 'div{top: 0}'. Plain selectors are returned as they are, unsupported ones as ''.
 function compileSelector(sel) {
   if (!PROCEDURAL.test(sel)) return sel;
+  const all = readSteps(sel, false);
+  if (!all) return '';
+  const { steps, action, value } = all;
+  if (action === 'style') return steps.length === 1 && steps[0][0] === 'css' && !UNSAFE_CSS.test(value) ? `${steps[0][1]}{${value}}` : '';
+  return JSON.stringify({ steps, action, value });
+}
+// inside: '' for a whole filter, 'has' for what stands in ":has(...)" and 'not' for what stands in ":not(...)".
+function readSteps(sel, inside) {
   const steps = [];
   let action = 'hide', value = '', start = 0, depth = 0, quote = '';
   const css = (end) => {
     const part = sel.slice(start, end);
     if (!part.trim()) return true;
-    if (PROCEDURAL.test(part)) return false;
-    steps.push([!steps.length || /^[\s>+~]/.test(part) ? 'css' : 'is', part.trimEnd()]);
+    if (PROCEDURAL.test(part) || (inside && /,/.test(withoutNot(part.replace(/\([^)]*\)|\[[^\]]*\]/g, ''))))) return false;
+    const first = !steps.length && inside !== 'not';
+    steps.push([first || /^[\s>+~]/.test(part) ? 'css' : 'is', part.trimEnd()]);
     return true;
   };
   for (let i = 0; i < sel.length; i++) {
@@ -151,27 +199,44 @@ function compileSelector(sel) {
     else if (c === '(' || c === '[') depth++;
     else if (c === ')' || c === ']') depth--;
     else if (c === ':' && depth === 0) {
-      STEP.lastIndex = i;
-      const m = STEP.exec(sel);
+      NESTED.lastIndex = STEP.lastIndex = i;
+      const nested = NESTED.exec(sel);
+      const m = nested ?? STEP.exec(sel);
       if (!m) continue;
-      const end = closing(sel, STEP.lastIndex);
-      if (end < 0 || !css(i)) return '';
-      const arg = sel.slice(STEP.lastIndex, end).trim().replace(/^(["'])(.*)\1$/, '$2');
-      const name = m[1] === 'contains' ? 'has-text' : m[1];
-      if (!arg || (!steps.length && name !== 'matches-path')) return '';
-      if (name === 'style') {
-        const plain = steps.length === 1 && steps[0][0] === 'css' && end === sel.length - 1;
-        return plain && !UNSAFE_CSS.test(arg) ? `${steps[0][1]}{${arg}}` : '';
+      const from = i + m[0].length, end = closingStep(sel, from, m[1]);
+      if (end < 0) return null;
+      const raw = sel.slice(from, end).trim();
+      if (nested) {
+        if (!PROCEDURAL.test(raw) && !m[1].startsWith('if')) { i = end; continue; } // ordinary CSS
+        const kind = m[1] === 'has' || m[1] === 'if' ? 'if' : 'if-not';
+        const inner = readSteps(raw, m[1] === 'not' ? 'not' : 'has');
+        if (!css(i) || (!steps.length && !inside) || !inner || inner.action !== 'hide') return null;
+        steps.push([kind, inner.steps]);
+      } else {
+        if (!css(i)) return null;
+        const arg = raw.replace(/^(["'])(.*)\1$/, '$2');
+        const name = { contains: 'has-text', 'nth-ancestor': 'upward' }[m[1]] ?? m[1];
+        if (!arg || (!steps.length && !inside && name !== 'matches-path' && name !== 'xpath')) return null;
+        if (name === 'style' || ACTIONS.has(name)) {
+          if (inside || end !== sel.length - 1) return null;
+          action = name; value = arg;
+        } else steps.push([name, arg]);
       }
-      if (ACTIONS.has(name)) {
-        if (end !== sel.length - 1) return '';
-        action = name; value = arg;
-      } else steps.push([name, arg]);
       i = end;
       start = end + 1;
     }
   }
-  return css(sel.length) && steps.length ? JSON.stringify({ steps, action, value }) : '';
+  return css(sel.length) && steps.length ? { steps, action, value } : null;
+}
+// A pattern for a text may contain single quotation marks, as in "don't": there they do not enclose anything.
+function closingStep(sel, from, name) {
+  if (!/^(?:has-text|contains|matches-)/.test(name)) return closing(sel, from);
+  for (let i = from, depth = 1; i < sel.length; i++) {
+    if (sel[i] === '\\') i++;
+    else if (sel[i] === '(') depth++;
+    else if (sel[i] === ')' && --depth === 0) return i;
+  }
+  return -1;
 }
 
 // Lists may contain parts for particular browsers: !#if env_chromium ... !#else ... !#endif
@@ -233,21 +298,37 @@ async function convertLists(texts, boost = 0, skip = []) {
     sources.push(linesOf(text));
   }
   const skipped = new Set((skip ?? []).flatMap((t) => [...linesOf(t)]));
-  // "rule$badfilter" cancels the same rule in any of the lists.
+  // "rule$badfilter" cancels the same rule in any of the lists, also when its options stand in another order.
+  const cancelled = new Map(); // address -> options, sorted
   for (const lines of sources) {
-    for (const line of lines) if (line.endsWith('badfilter')) skipped.add(line.replace(/[$,]badfilter$/, ''));
+    for (const line of lines) {
+      if (!line.includes('badfilter')) continue;
+      const m = OPTIONS.exec(line), all = m?.[1].split(',') ?? [];
+      if (all.includes('badfilter')) add(cancelled, line.slice(0, m.index), sameOptions(all.filter((o) => o !== 'badfilter')));
+    }
   }
+  const starts = new Set([...cancelled.keys()].map((address) => address.slice(0, 9))); // almost every line is ruled out by its start
+  const isCancelled = (line) => {
+    if (!starts.has(line.slice(0, 9)) && !starts.has(line.slice(0, line.indexOf('$')))) return false;
+    const m = OPTIONS.exec(line);
+    return cancelled.get(m ? line.slice(0, m.index) : line)?.has(sameOptions(m ? m[1].split(',') : [])) ?? false;
+  };
   const specific = new Map(), excepts = new Map(), globalExcept = new Set();
   const generic = new Set(), noHide = new Set(), noGeneric = new Set();
-  const popups = new Set(), popupAllow = new Set();
+  const popups = new Set(), popupAllow = new Set(), popupRules = new Set();
+  const policies = [], freePolicy = new Set(); // content security policies and the sites without them
   const all = [];
   const rejected = new Set(); // lines that are not understood or not supported
   const regexLines = new Map(); // rule -> its line, to report regular expressions refused by the browser
 
   // Both functions return true if the line will have an effect.
   function cosmetic(line, m) {
-    if (m[0] === '#$#' || m[0] === '#%#') return;
-    const text = modern(line.slice(m.index + m[0].length));
+    if (m[0] === '#%#') return;
+    let text = modern(line.slice(m.index + m[0].length));
+    // A style next to a selector: 'div {top: 0}' is the same as 'div:style(top: 0)'.
+    const own = /^([^{}]+?)\s*\{\s*([^{}]+?)\s*\}$/.exec(text);
+    if (own) text = /^display:\s*none\s*(?:!important)?;?$/.test(own[2]) ? own[1] : /^remove:\s*true;?$/.test(own[2]) ? own[1] : `${own[1]}:style(${own[2]})`;
+    else if (m[0] === '#$#') return; // scripts of other blockers
     if (!text || /^(?:\+js|\^|script:)/.test(text) || (/[{}]|\/\*/.test(text) && !PROCEDURAL.test(text))) return;
     const sel = compileSelector(text);
     if (!sel) return;
@@ -276,7 +357,9 @@ async function convertLists(texts, boost = 0, skip = []) {
     }
     const regex = pat.length > 2 && pat.startsWith('/') && pat.endsWith('/') ? pat.slice(1, -1) : '';
     const cond = {}, inc = [], exc = [], flags = new Set();
-    let important = false, everything = false, standIn = '';
+    let important = false, everything = false, standIn = '', ifBlocked = false;
+    let where = []; // sites as they are written in the list, for what is not decided by the browser
+    if (line.includes('csp') && opts.some((o) => /^csp(?:=|$)/.test(o))) return securityPolicy(pat, opts, allow);
     for (const o of opts) {
       let neg = o.startsWith('~'), name = o.replace(/^~+/, '');
       name = ALIASES[name] ?? name.replace(/^from=/, 'domain=');
@@ -287,10 +370,11 @@ async function convertLists(texts, boost = 0, skip = []) {
       else if (name.startsWith('domain=')) {
         const ds = name.slice(7).split('|').filter(Boolean);
         const i = ds.filter((d) => d[0] !== '~').map(puny);
-        const ok = i.filter((d) => HOST.test(d));
+        where = i;
+        const ok = i.flatMap(everyEnding).filter((d) => HOST.test(d));
         if (i.length && !ok.length) return;
         if (ok.length) cond.initiatorDomains = uniq(ok);
-        const e = ds.filter((d) => d[0] === '~').map((d) => puny(d.slice(1))).filter((d) => HOST.test(d));
+        const e = ds.filter((d) => d[0] === '~').map((d) => puny(d.slice(1))).flatMap(everyEnding).filter((d) => HOST.test(d));
         if (e.length) cond.excludedInitiatorDomains = uniq(e);
       } else if (['popup', 'document', 'elemhide', 'generichide', 'genericblock'].includes(name)) {
         if (!neg) flags.add(name);
@@ -300,16 +384,18 @@ async function convertLists(texts, boost = 0, skip = []) {
         const ds = name.slice(name.indexOf('=') + 1).split('|');
         const no = name[0] === 'd' ? ds : ds.filter((d) => d[0] === '~').map((d) => d.slice(1));
         const yes = name[0] === 'd' ? [] : ds.filter((d) => d[0] !== '~');
-        if (![...no, ...yes].every((d) => HOST.test(puny(d)))) return;
-        if (no.length) cond.excludedRequestDomains = uniq(no.map(puny));
-        if (yes.length) cond.requestDomains = uniq(yes.map(puny));
+        const known = (d) => HOST.test(d) || ENDING.test(d), full = (list) => list.map(puny).flatMap(everyEnding);
+        if (![...full(no), ...full(yes)].every(known)) return;
+        if (no.length) cond.excludedRequestDomains = uniq(full(no));
+        if (yes.length) cond.requestDomains = uniq(full(yes));
       } else if (name.startsWith('method=')) {
         const ms = name.slice(7).split('|');
         if (!ms.every((x) => METHODS.has(x))) return;
         cond.requestMethods = uniq(ms);
-      } else if (name.startsWith('redirect=')) {
-        standIn = STAND_INS[name.slice(9).split(':')[0]];
+      } else if (/^redirect(?:-rule)?=/.test(name)) {
+        standIn = STAND_INS[name.slice(name.indexOf('=') + 1).split(':')[0]];
         if (!standIn || allow) return;
+        ifBlocked = name[8] === '-'; // only an answer to requests that another rule blocks
       } else if (!/^_+$/.test(name)) return;
     }
     if (everything && !allow) { inc.push(...Object.values(TYPES), 'main_frame'); flags.add('popup'); }
@@ -328,6 +414,11 @@ async function convertLists(texts, boost = 0, skip = []) {
       regexLines.set(rule, source);
       return true;
     }
+    if (allow && where.length && /^\*?$/.test(pat) && (flags.has('generichide') || flags.has('elemhide'))) {
+      // "@@*$generichide,domain=a.com|b.*"
+      for (const d of where) (flags.has('elemhide') ? noHide : noGeneric).add(d);
+      return true;
+    }
     pat = pat.startsWith('|') ? pat.replace(/\*+$/, '') : pat.replace(/^\*+|\*+$/g, '');
     const h = /^\|\|([^/^*|:]+)\^$/.exec(pat);
     let host = h ? puny(h[1]) : '';
@@ -343,10 +434,18 @@ async function convertLists(texts, boost = 0, skip = []) {
       delete cond.domainType;
     } else if (flags.size && !inc.length) {
       // Not a network rule, but it may have been noted above.
+      if (flags.has('popup') && (!host || cond.initiatorDomains) && notePopup(pat, cond, where, allow)) return true;
       return Boolean(host) && ((flags.has('popup') && !cond.initiatorDomains) || (allow && (flags.has('elemhide') || flags.has('generichide'))));
     }
     if (types.length) cond.resourceTypes = uniq(types);
     else if (excluded.length) cond.excludedResourceTypes = uniq([...excluded, 'main_frame']);
+    if (ifBlocked) {
+      const own = /^\|\|([a-z0-9_-]+(?:\.[a-z0-9_-]+)+)[/^:?]/.exec(pat)?.[1];
+      if (!own) return;
+      if (host) { if (cond.requestDomains) return; cond.requestDomains = [host]; } else cond.urlFilter = pat;
+      rules.push({ priority: strength(type), action: makeAction(type), condition: cond, ifBlocked: own });
+      return true;
+    }
     if (host) {
       if (cond.requestDomains) return;
       const key = ruleKey(makeAction(type), strength(type), cond);
@@ -360,23 +459,77 @@ async function convertLists(texts, boost = 0, skip = []) {
     return true;
   }
 
+  // Pop-up tabs recognized by more than their domain. Checked by guard.js when a new tab opens.
+  // One text for each: 'pattern sites other-party', '-' stands for nothing, and '@' at the start for an exception.
+  function notePopup(pattern, cond, where, allow) {
+    if (/\s/.test(pattern) || !isAscii(pattern) || cond.requestDomains || cond.requestMethods || cond.isUrlFilterCaseSensitive) return false;
+    const any = !/[a-z0-9]{2}/i.test(pattern);
+    if (any && !where.length) return false; // would close every tab
+    const no = (cond.excludedInitiatorDomains ?? []).map((d) => '~' + d);
+    popupRules.add(`${allow ? '@' : ''}${any ? '*' : pattern} ${[...where, ...no].join('|') || '-'} ${{ thirdParty: 3, firstParty: 1 }[cond.domainType] ?? '-'}`);
+    return true;
+  }
+  // "$csp=...": the browser itself then stops scripts and frames that such a site does not need.
+  function securityPolicy(pattern, opts, allow) {
+    const host = /^\|\|([^/^*|:]+)\^?$/.exec(pattern)?.[1];
+    let value = '', sites = host ? [puny(host)] : [], frames = false;
+    for (const o of opts) {
+      if (o.startsWith('csp')) value = o.slice(4);
+      else if (/^(?:domain|from|to)=/.test(o)) {
+        const ds = o.slice(o.indexOf('=') + 1).split('|');
+        if (host || ds.some((d) => d[0] === '~')) return;
+        sites = ds.map(puny).flatMap(everyEnding);
+      } else if (o === 'subdocument' || o === 'frame') frames = true;
+      else if (o !== 'document' && o !== 'doc') return;
+    }
+    if (!sites.length || !sites.every((d) => HOST.test(d)) || !/^\*?$|^\|\|/.test(pattern)) return;
+    if (allow) { sites.forEach((d) => freePolicy.add(d)); return true; }
+    // Reports would be sent to a server, and only these directives take rights away without side effects.
+    if (!/^(?:(?:script|child|frame|worker|connect|img|media|object|default)-src|sandbox)\b/.test(value) || /report-/.test(value)) return;
+    policies.push({ value, sites, resourceTypes: frames ? ['sub_frame'] : ['main_frame', 'sub_frame'] });
+    return true;
+  }
+
   let n = 0;
   for (const lines of sources) {
-    const rules = [], merged = new Map();
+    const rules = [], merged = new Map(), whole = new Set();
     for (const line of lines) {
       if (++n % 200 === 0) await breathe();
+      // Nine lines of ten only name a domain, "||example.com^": they need none of the steps below.
+      if (line.startsWith('||') && line.endsWith('^') && HOST.test(line.slice(2, -1))) {
+        if (!skipped.has(line) && !cancelled.get(line)?.has('')) whole.add(line.slice(2, -1));
+        continue;
+      }
+      if (line.startsWith('||') && line.endsWith('^$popup') && HOST.test(line.slice(2, -7))) {
+        if (!skipped.has(line) && !cancelled.get(line.slice(0, -6))?.has('popup')) popups.add(line.slice(2, -7));
+        continue;
+      }
       if (!line || skipped.has(line) || line[0] === '!' || line[0] === '[' || /^#(\s|$)/.test(line)) continue;
+      if (cancelled.size && line[0] !== '#' && isCancelled(line)) continue;
       const m = SEPARATOR.exec(line);
       const used = m && line[0] === '/' ? false // rules for sites matched by a regular expression
         : m && !/[/$|]/.test(line.slice(0, m.index)) ? cosmetic(line, m)
           : network(line.replace(HOSTS_LINE, '||$1^'), rules, merged, line);
       if (!used) rejected.add(line);
     }
+    if (whole.size) {
+      const key = ruleKey({ type: 'block' }, PRIORITY.block, {});
+      if (merged.has(key)) for (const d of merged.get(key)) whole.add(d);
+      merged.set(key, whole);
+    }
     for (const [key, hosts] of merged) {
       const [action, priority, cond] = JSON.parse(key);
       rules.push({ priority, action, condition: { ...Object.fromEntries(cond), requestDomains: uniq(hosts) } });
     }
     for (const rule of rules) all.push(rule);
+  }
+  for (const { value, sites, resourceTypes } of policies) {
+    const requestDomains = uniq(sites.filter((d) => !freePolicy.has(d)));
+    if (requestDomains.length) all.push({
+      priority: PRIORITY.block,
+      action: { type: 'modifyHeaders', responseHeaders: [{ header: 'content-security-policy', operation: 'append', value }] },
+      condition: { requestDomains, resourceTypes },
+    });
   }
 
   await breathe();
@@ -392,8 +545,8 @@ async function convertLists(texts, boost = 0, skip = []) {
   const lists = (map, drop) => Object.fromEntries(
     [...map].map(([k, v]) => [k, uniq([...v].filter((s) => !drop?.has(s)))]));
   const good = await dropBadRegex(all);
-  const compact = await compactRules(good);
   for (const rule of good) regexLines.delete(rule);
+  const compact = await compactRules(good);
   for (const line of regexLines.values()) rejected.add(line);
   return {
     rejected,
@@ -407,6 +560,7 @@ async function convertLists(texts, boost = 0, skip = []) {
       noHide: uniq(noHide),
       noGeneric: uniq(noGeneric),
       popups: uniq([...popupHosts].filter((d) => !parentIn(d, popupHosts))),
+      popupRules: uniq(popupRules),
     },
   };
 }
@@ -422,7 +576,12 @@ const covered = (host, set) => set.has(host) || parentIn(host, set);
 // - rules that differ only in their domains become one, without repeated domains and subdomains
 // - rules for a part of a domain are dropped when the whole domain is blocked anyway
 // - rules that differ only in the sites they work on become one
-async function compactRules(rules) {
+async function compactRules(all) {
+  const blocked = new Set(); // domains that are blocked for every site: only there a stand-in cannot do harm
+  for (const { action, condition: c } of all) {
+    if (action.type === 'block' && c.requestDomains && Object.keys(c).every((k) => k === 'requestDomains' || k === 'domainType')) for (const d of c.requestDomains) blocked.add(d);
+  }
+  const rules = all.filter((r) => !r.ifBlocked || covered(r.ifBlocked, blocked)).map(({ ifBlocked, ...rule }) => rule);
   const single = [], merged = new Map();
   for (const rule of rules) {
     const { requestDomains, ...cond } = rule.condition;

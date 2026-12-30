@@ -1,5 +1,32 @@
 # Changelog
 
+## 3.8.0
+
+Ads disappear sooner, more cookie banners and ad walls are handled, and installing takes less work. All numbers compare this version with 3.7.0 on the same computer.
+
+### Speed
+- **Usual ad boxes are hidden before the browser draws them.** On 120 first visits to a test page, 3.7.0 drew the box every time and this version 14 times
+- **Hidden twice as fast on a new site:** 11 ms instead of 22 ms, on a busy page 34 ms instead of 119 ms, and 11 ms instead of 21 ms when the extension was asleep
+- **Setup after the installation** is ready in 5.3 s instead of 6.4 s and uses 13% less processor time
+- Lists that have not changed since the last update are not converted again
+- Memory is about the same: 2 to 5% more, for many more rules. The zip is 2.5 MB instead of 2.2 MB. On a site opened before, hiding takes about 1.6 ms longer, still before the ad is drawn
+
+### Filters
+- **All built-in lists are up to date**, from December 30, 2026
+- **More of each list works.** Added: `:has()` and `:not()` with text inside, `:matches-css()`, `:matches-attr()`, `:xpath()`, styles, `$badfilter` in any position, `$csp`, `redirect-rule`, sites with any ending such as `shop.*`, and pop-up rules for whole addresses
+- **Cookie banners:** on about 5,500 sites the banner is answered, not only hidden, so the page is not left locked. AdShield only refuses or allows what is necessary. **Rules that agree to everything are left out**, so a few sites that demand consent or payment keep their window
+- **Annoyances:** fixes for almost 3,000 sites
+- **Quiet stand-ins:** 20 neutral replacements from uBlock Origin for scripts such as Google Ad Manager, Analytics and video ads, so fewer sites break or notice the blocker
+- **Clean links:** 158 tracking tags instead of 40
+
+### Fixes
+- Patterns with the `g` flag in fixes for single sites were treated as plain text and did nothing
+- The Global Privacy Control signal is no longer added to images, fonts, styles and media, which cannot use it. Pages, frames, scripts and data requests still carry it
+
+### For developers
+- `python tests/features_test.py engine` checks the new filter syntax and actions. `--shard=1/4` runs a part of the regional lists
+- The privacy audit waits until the first setup is finished
+
 ## 3.7.0
 
 - **Lists are updated every day** instead of every week, so new ads and broken sites are fixed sooner. This also applies to regional and custom lists. Files that have not changed are not downloaded again

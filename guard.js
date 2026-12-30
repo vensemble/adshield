@@ -49,6 +49,41 @@ async function closeTab(tabId) {
   countClosed();
 }
 
+// ---------- Pop-up tabs recognized by their address and the site that opened them ----------
+
+// 'pattern sites party' from the lists. '||' stands for the start of a domain, '^' for a separator and '*' for anything.
+function tabPattern(text) {
+  if (text === '*') return /^/;
+  if (/^\/.+\/$/.test(text)) return new RegExp(text.slice(1, -1), 'i');
+  const start = text.startsWith('||') ? '^https?://(?:[^/?#]*\\.)?' : text[0] === '|' ? '^' : '';
+  const end = text.length > 1 && text.endsWith('|') ? '$' : '';
+  const body = text.slice(start ? (text[1] === '|' ? 2 : 1) : 0, end ? -1 : undefined);
+  return new RegExp(start + body.replace(/[.+?${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('^', '(?:[^\\w.%-]|$)') + end, 'i');
+}
+function readTabRules(lines) {
+  const rules = [];
+  for (const line of lines) {
+    const [text, sites, party] = line.split(' '), allow = text[0] === '@';
+    const all = sites === '-' ? [] : sites.split('|');
+    // The pattern becomes a regular expression only when a rule for this site is really needed.
+    rules.push({ allow, text: allow ? text.slice(1) : text, on: all.filter((d) => d[0] !== '~'), not: all.filter((d) => d[0] === '~').map((d) => d.slice(1)), party });
+  }
+  return rules;
+}
+function matchesTabRule(rules, url, opener) {
+  const keys = new Set(hostKeys(opener)), same = siteOf(hostOf(url)) === siteOf(opener);
+  if (same) return false; // sites open their own pages in new tabs all the time
+  let hit = false;
+  for (const r of rules) {
+    if ((hit && !r.allow) || r.party === '1' || (r.on.length && !r.on.some((d) => keys.has(d))) || r.not.some((d) => keys.has(d))) continue;
+    try { r.pattern ??= tabPattern(r.text); } catch { r.pattern = /$^/; }
+    if (!r.pattern.test(url)) continue;
+    if (r.allow) return false;
+    hit = true;
+  }
+  return hit;
+}
+
 // Message from content.js: the user clicked a link; followed = the page let the link work.
 function noteLink(tabId, url, followed) {
   const s = stateOf(tabId), now = Date.now();

@@ -79,6 +79,11 @@ const STAND_INS = {
   'fingerprint2.js': 'fingerprint2.js', 'prebid-ads.js': 'prebid-ads.js', 'nobab2.js': 'nobab2.js',
   'nofab.js': 'nofab.js', 'fuckadblock.js-3.2.0': 'nofab.js',
 };
+// Trackers and ad servers themselves: they are blocked, not answered, unless a list names the sites that need an answer.
+// A stand-in on every site does more harm than good. The lists have long rows of sites where it breaks something.
+const TRACKERS = /^\|\|(?:[\w-]+\.)*(?:google-analytics|googletagmanager|googletagservices|doubleclick|googlesyndication|amazon-adsystem|chartbeat|scorecardresearch)\.(?:com|net)[/^]/;
+// The exception: pages look for ad blockers with this one, as a script or with a request for its head alone.
+const BAIT = 'googlesyndication_adsbygoogle.js';
 // A stronger rule wins. "important" rules win over every exception in the lists.
 const PRIORITY = { block: 1, redirect: 2, allow: 3, allowAllRequests: 4, important: 5 };
 // Selectors that need a script instead of plain CSS.
@@ -319,6 +324,7 @@ async function convertLists(texts, boost = 0, skip = []) {
   const policies = [], freePolicy = new Set(); // content security policies and the sites without them
   const all = [];
   const rejected = new Set(); // lines that are not understood or not supported
+  const plain = []; // where a request is blocked without a stand-in: "@@||a.com/x.js$redirect-rule,domain=b.com"
   const regexLines = new Map(); // rule -> its line, to report regular expressions refused by the browser
 
   // Both functions return true if the line will have an effect.
@@ -346,6 +352,7 @@ async function convertLists(texts, boost = 0, skip = []) {
     return inc.length ? inc.some(Boolean) : sel[0] !== '{';
   }
 
+  const addressOf = (pat) => pat.replace(/^\|\|/, '').replace(/[\^*|]+$/, '');
   function network(line, rules, merged, source) {
     const allow = line.startsWith('@@');
     if (allow) line = line.slice(2);
@@ -357,7 +364,7 @@ async function convertLists(texts, boost = 0, skip = []) {
     }
     const regex = pat.length > 2 && pat.startsWith('/') && pat.endsWith('/') ? pat.slice(1, -1) : '';
     const cond = {}, inc = [], exc = [], flags = new Set();
-    let important = false, everything = false, standIn = '', ifBlocked = false;
+    let important = false, everything = false, standIn = '', ifBlocked = false, noStandIn = false;
     let where = []; // sites as they are written in the list, for what is not decided by the browser
     if (line.includes('csp') && opts.some((o) => /^csp(?:=|$)/.test(o))) return securityPolicy(pat, opts, allow);
     for (const o of opts) {
@@ -392,11 +399,26 @@ async function convertLists(texts, boost = 0, skip = []) {
         const ms = name.slice(7).split('|');
         if (!ms.every((x) => METHODS.has(x))) return;
         cond.requestMethods = uniq(ms);
-      } else if (/^redirect(?:-rule)?=/.test(name)) {
+      } else if (allow && /^redirect(?:-rule)?(?:=|$)/.test(name)) noStandIn = true;
+      else if (/^redirect(?:-rule)?=/.test(name)) {
         standIn = STAND_INS[name.slice(name.indexOf('=') + 1).split(':')[0]];
-        if (!standIn || allow) return;
+        if (!standIn) return;
         ifBlocked = name[8] === '-'; // only an answer to requests that another rule blocks
       } else if (!/^_+$/.test(name)) return;
+    }
+    if (noStandIn) {
+      if (regex || !cond.initiatorDomains) return;
+      plain.push([addressOf(pat), cond.initiatorDomains]);
+      return true;
+    }
+    if (standIn && !cond.initiatorDomains && TRACKERS.test(pat)) {
+      if (standIn === BAIT) {
+        if (!cond.requestMethods) {
+          if (inc.includes('xmlhttprequest')) network(line.replace(/\$.*/, '$xhr,method=head,redirect=' + BAIT), rules, merged, source);
+          inc.splice(0, inc.length, 'script');
+        }
+      } else if (ifBlocked) return true;
+      else standIn = '';
     }
     if (everything && !allow) { inc.push(...Object.values(TYPES), 'main_frame'); flags.add('popup'); }
     // Blocking a whole page is used against scam and malware sites.
@@ -530,6 +552,17 @@ async function convertLists(texts, boost = 0, skip = []) {
       action: { type: 'modifyHeaders', responseHeaders: [{ header: 'content-security-policy', operation: 'append', value }] },
       condition: { requestDomains, resourceTypes },
     });
+  }
+
+  for (const { action, condition: c } of plain.length ? all : []) {
+    if (action.type !== 'redirect' || c.initiatorDomains) continue;
+    const address = c.urlFilter && addressOf(c.urlFilter);
+    for (const [free, sites] of plain) {
+      if (!free && (!c.urlFilter || (c.urlFilter.startsWith('||') && !TRACKERS.test(c.urlFilter)))) continue; // "*": only rules for many sites
+      if (address ? address.startsWith(free) || free.startsWith(address) : c.requestDomains?.includes(free)) {
+        c.excludedInitiatorDomains = uniq([...(c.excludedInitiatorDomains ?? []), ...sites]);
+      }
+    }
   }
 
   await breathe();

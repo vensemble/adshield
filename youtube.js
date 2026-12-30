@@ -30,7 +30,7 @@
   }
   function askForNoAds(request) {
     const client = request.context?.client;
-    if (client?.clientName !== 'WEB') return;
+    if (client?.clientName !== 'WEB' && client?.clientName !== 'MWEB') return; // MWEB: m.youtube.com
     // A new video on an open page is requested together with the rest of the page, everything else alone.
     const video = request.watchNextRequest ? request.playerRequest : request.attestationRequest && request.playbackContext ? request : null;
     if (!isObject(video) || video.params?.startsWith('YAHI')) return; // YAHI: a preview under the mouse
@@ -79,18 +79,39 @@
   }
 
   const ANSWERS = /^https:\/\/[\w.-]+\.youtube(?:-nocookie)?\.com\/(?:youtubei\/v1\/(?:player|get_watch)|playlist|watch)(?:\?|$)/;
-  const TO_CHANGE = new RegExp(`"(?:${[...AD_KEYS, 'muteOnStart'].join('|')})"`);
   // The page also asks for "data:" addresses and pretends that they belong to the server: the browser knows better.
   const realUrl = Object.getOwnPropertyDescriptor(Response.prototype, 'url').get;
-  async function clean(response) {
-    if (!response.ok || !ANSWERS.test(realUrl.call(response))) return response;
+  // The server sends the video first and the rest of the page up to half a second later, and the player starts with the
+  // first part. So the answer is not collected and read as a whole: the names of ads are changed while it passes through,
+  // and the player does not find them.
+  const NAMES = new RegExp(`"(?:${AD_KEYS.join('|')})"(?=\\s*:)|"muteOnStart"(?=\\s*:)|"videoDetails"\\s*:\\s*\\{\\s*"videoId"\\s*:\\s*"([\\w-]+)"`, 'g');
+  // The end of a piece that may be the start of such a name. Nothing else is kept back: the player waits for every bracket.
+  const CUT = /"(?:[a-zA-Z]{0,22}"?\s*|videoDetails"\s*:\s*(?:\{\s*(?:"[a-zA-Z]{0,7}(?:"\s*(?::\s*(?:"[\w-]{0,20}"?)?)?)?)?)?)$/;
+  function withoutAds() {
+    const decoder = new TextDecoder(), encoder = new TextEncoder();
+    let rest = '', video = '';
+    const change = (text) => text.replace(NAMES, (name, id) => {
+      if (id) { video = id; return name; }
+      if (name === '"muteOnStart"') return Date.now() - asked.get(video) < 15000 ? '"no_mute"' : name;
+      return '"no_ads"';
+    });
+    return new TransformStream({
+      transform(chunk, out) {
+        const text = rest + decoder.decode(chunk, { stream: true });
+        const from = Math.max(0, text.length - 100), cut = text.slice(from).search(CUT);
+        rest = cut < 0 ? '' : text.slice(from + cut);
+        out.enqueue(encoder.encode(change(cut < 0 ? text : text.slice(0, from + cut))));
+      },
+      flush(out) { out.enqueue(encoder.encode(change(rest + decoder.decode()))); },
+    });
+  }
+  function clean(response) {
+    if (!response.ok || !response.body || !ANSWERS.test(realUrl.call(response))) return response;
     try {
-      const text = await response.clone().text();
-      if (!TO_CHANGE.test(text)) return response;
       const { status, statusText, headers, url, type } = response;
-      const changed = new Response(JSON.stringify(prune(JSON.parse(text))), { status, statusText, headers });
+      const changed = new Response(response.body.pipeThrough(withoutAds()), { status, statusText, headers });
       return Object.defineProperties(changed, { url: { value: url }, type: { value: type } });
-    } catch { return response; } // not JSON, or the request was cancelled
+    } catch { return response; }
   }
   wrap(window, 'fetch', (fn, self, args) => Reflect.apply(fn, self, args).then(clean));
 

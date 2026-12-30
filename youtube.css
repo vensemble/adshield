@@ -24,3 +24,15 @@ ytm-promoted-sparkles-web-renderer,
 ytm-promoted-video-renderer {
   display: none !important;
 }
+
+/* Offers of YouTube itself and of its shop: Premium, films, products next to and inside of the player. */
+yt-mealbar-promo-renderer,
+ytd-mealbar-promo-renderer,
+ytd-statement-banner-renderer,
+ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
+ytd-brand-video-shelf-renderer,
+ytd-brand-video-singleton-renderer,
+ytd-merch-shelf-renderer,
+.ytp-featured-product {
+  display: none !important;
+}

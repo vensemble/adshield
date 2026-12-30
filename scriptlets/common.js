@@ -651,7 +651,6 @@ globalThis.adshieldFix.push([
 ["trusted-click-element","#next-link-wrapper > .btn-success","","1600"],
 ["trusted-click-element","#no-thanks-btn"],
 ["trusted-click-element","1000, #next-timer-btn > .btn-success, 600, #mid-progress-wrapper > .btn-success, 1300, #final-nextbutton","3500"],
-["trusted-prevent-dom-bypass","Node.prototype.appendChild","Element.prototype.getComputedStyle"],
 ["trusted-prevent-fetch","imasdk","ad.doubleclick.net bid.g.doubleclick.net ggpht.com google.co.uk google.com googleads.g.doubleclick.net googleads4.g.doubleclick.net googleadservices.com googlesyndication.com googleusercontent.com gstatic.com gvt1.com prod.google.com pubads.g.doubleclick.net s0.2mdn.net static.doubleclick.net surveys.g.doubleclick.net youtube.com ytimg.com"],
 ["trusted-prevent-xhr","cdn.taboola.com/libtrc/san1go-network/loader.js","feOffset"],
 ["trusted-prevent-xhr","outbrain.com","outbrain"],

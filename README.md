@@ -66,7 +66,8 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 
 | | |
 |---|---|
-| 🚫 **Ads** | Blocks banners, ad scripts and video ads, including pre-roll ads on YouTube |
+| 🚫 **Ads** | Blocks banners, ad scripts and video ads, and closes the empty places they leave |
+| ▶️ **YouTube** | No ads before and in videos, in search, Shorts, live streams, embedded videos and YouTube Music. Videos start as fast as without a blocker |
 | 🎮 **Twitch** (beta) | Replaces ads inside live streams with the stream itself, without a reload, and removes sponsor banners and paid places |
 | 🕵️ **Trackers** | Stops analytics, tracking pixels and telemetry |
 | 🍪 **Cookie banners** | Hides "Accept all cookies" windows. On about 5,500 sites it also answers them for you: with "reject" or "only necessary", never with "accept all" |
@@ -252,7 +253,7 @@ flowchart LR
 <sub>Simplified: the exact conditions are in [`guard.js`](guard.js).</sub>
 
 - **The browser does the blocking.** Rules are handed to Chromium through `declarativeNetRequest`, so no extension code runs for each request.
-- **Quiet stand-ins.** Some ad scripts are answered with an empty file or a neutral copy that does nothing instead of an error, so fewer sites notice the blocker.
+- **Quiet stand-ins.** On sites where a filter list asks for it, ad scripts are answered with an empty file or a neutral copy that does nothing instead of an error, so fewer sites notice the blocker.
 - **Fixes for single sites.** Scripts that detect ad blockers are stopped inside the page, only on sites that need it. All code ships with the extension: lists bring data, never code.
 - **Only what the page needs.** AdShield looks at the classes, ids and links on a page and inserts just the matching hiding rules out of tens of thousands.
 - **A head start.** The names used by most ad boxes are hidden at once, before the page is searched. Rules for a site are loaded while its server is still answering, and what was hidden there before is hidden at once on the next page.
@@ -403,6 +404,8 @@ This section is for the people who review extensions and repositories at GitHub,
 | 🪟 Pop-ups, redirects and walls | **21 of 21** own scenarios, including sign-in windows that must stay open |
 | 🎮 Twitch, two live channels ³ | **0 seconds of ads** in 50 seconds, 13 and 14 without AdShield |
 | ⚡ Time to hide an ad | **about 11 ms** on a new site, 34 ms on a very busy page ⁵ |
+| ▶️ Next video on YouTube starts after | **about 0.35 s**, 0.78 s in version 3.8.0 ⁶ |
+| 🧹 Empty places of ads on 30 sites | **14**, 124 in version 3.8.0 ⁶ |
 | 👁️ Usual ad boxes drawn before they are hidden | **14 of 120** first visits, 120 of 120 in version 3.7.0 ⁵ |
 | ⏱️ Added page load time | **about 20 ms** on a test page with 6,000 elements and 8 frames |
 | 🔘 Turning protection on or off | **about 4 ms** ² |
@@ -418,6 +421,8 @@ This section is for the people who review extensions and repositories at GitHub,
 <sub>⁴ Version 3.6.0, Chromium 161. The third item is a bait box: uBlock Origin leaves such boxes visible on purpose, because sites use them to find ad blockers. Version 3.8.0 has the same result.</sub>
 
 <sub>⁵ Version 3.8.0, Chromium 161, December 30, 2026, local test pages with a server that answers in 50 ms. The drawing test has no such delay.</sub>
+
+<sub>⁶ Version 3.9.0, Chromium 161, December 30, 2026, signed out. YouTube: median of 8 videos, opened one after the other on the same page.</sub>
 
 ### 🤖 Check it yourself
 

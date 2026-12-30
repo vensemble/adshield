@@ -29,7 +29,7 @@
     }
   }
   // Do not wait for the answer: scan right away and stop if blocking is off here.
-  send().then((active) => { if (!active) stop(); });
+  send().then((active) => { if (!active) stop(); else if (active === 'ads' && window === window.top) startClosing(); });
 
   // Clicks on links are reported, so that tabs opened by scripts can be told from those the user wanted.
   function onClick(e) {
@@ -77,6 +77,64 @@
   }
   if (window === window.top) for (const ms of [1500, 4000, 8000]) setTimeout(() => requestIdleCallback(removeWall), ms);
 
+  // ---------- Empty places for ads ----------
+
+  // Many sites keep the place of an ad free, often with the word "Advertisement". When the ad is blocked, a gap remains.
+  // Such a box is closed if its name speaks of ads and nothing but that word is in it, twice in a row. If something
+  // arrives later, the box is opened again.
+  const AD_WORD = /(?:^|[-_:])(?:ads?|adv|adverts?|advertis(?:ing|ements?)|advertory|ad(?:slot|unit|form|box|spot|space|holder|wrapper|container|zone|block)s?|dfp|gpt|anzeigen?|werbung|reklam[ae]?|publicidad|publicidade|pubblicita|publicite|banners?(?!__))(?=$|[-_:\d])|(?:^ads?|(?<=[a-z\d])Ad(?:s|vert)?)(?=[A-Z])|(?<=[a-z\d])Ads?(?=$|[-_\d])/;
+  const AD_LABEL = /^(?:[\s\d:.,|()\[\]–—-]|advertis(?:ement|ing)|ads?|sponsored|anzeigen?|werbung|реклама|publicidad|publicidade|publicité|pubblicità|reklam[aey]?|reklāma|reclam[ăe]|advertentie|annons|annonse|annonce|mainos|hirdetés|διαφήμιση|広告|광고)*$/i;
+  const CONTENT = 'img, svg, picture, video, audio, canvas, object, embed, input, button, select, textarea, form, a[href], iframe[src]:not([src^="about:"])';
+  const adNames = new Set(); // selectors of names that speak of ads
+  const LATE = /\blazy/i; // gets its picture when it is scrolled into view
+  const seenEmpty = new WeakSet();
+  const closed = new Map(); // box -> [property, its former value, its former priority]
+  let closing = false, lookTimer;
+
+  function hasContent(box) {
+    if (box.querySelector(CONTENT)) return true;
+    const walk = document.createTreeWalker(box, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let text = '', n = 0;
+    for (let node = box; node; node = walk.nextNode()) {
+      if (++n > 60) return true;
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (!/^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(node.parentNode.nodeName)) text += ` ${node.data}`;
+        if (text.trim().length > 60) return true;
+      } else if (node.shadowRoot || (node.localName.includes('-') && !AD_WORD.test(node.localName))) return true; // its inside is not visible from here
+      else if (getComputedStyle(node).backgroundImage !== 'none') return true;
+    }
+    return !AD_LABEL.test(text.replace(/\s+/g, ' '));
+  }
+  function closeEmpty() {
+    lookTimer = undefined;
+    if (stopped) return;
+    for (const [box, [property, value, priority]] of closed) {
+      if (!box.isConnected) closed.delete(box);
+      else if (hasContent(box)) { box.style.setProperty(property, value, priority); closed.delete(box); }
+    }
+    if (!adNames.size) return;
+    let waiting = false, n = 0;
+    for (const box of document.querySelectorAll([...adNames].join(','))) {
+      if (++n > 300) break;
+      if (closed.has(box) || box.offsetWidth < 100 || box.offsetHeight < 40 || box.contains(document.body) || LATE.test(box.getAttribute('class')) || hasContent(box)) continue;
+      if (!seenEmpty.has(box)) { seenEmpty.add(box); waiting = true; continue; }
+      // In a grid or a row the neighbours would move into the free place: there it only becomes invisible.
+      const parent = getComputedStyle(box.parentElement);
+      const beside = parent.display.includes('grid') || (parent.display.includes('flex') && !parent.flexDirection.startsWith('column'));
+      const property = beside ? 'visibility' : 'display';
+      closed.set(box, [property, box.style.getPropertyValue(property), box.style.getPropertyPriority(property)]);
+      box.style.setProperty(property, beside ? 'hidden' : 'none', 'important');
+    }
+    if (waiting) lookLater(1500);
+  }
+  const lookLater = (ms) => { if (closing) lookTimer ??= setTimeout(() => requestIdleCallback(closeEmpty, { timeout: 500 }), ms); };
+  function startClosing() {
+    closing = true;
+    if (document.readyState === 'complete') lookLater(1000);
+    else addEventListener('load', () => lookLater(1000), { once: true });
+    setTimeout(() => lookLater(0), 4000); // pages that load for ever
+  }
+
   // Everything is reported once. Raw values are remembered, so a repeated one costs a single lookup.
   const ids = new Set(), classLists = new Set(), classes = new Set(), tags = new Set(), hosts = new Set([location.hostname]);
   let count = 0;
@@ -90,6 +148,7 @@
   }
   function note(token) {
     fresh.push(token);
+    if (adNames.size < 200 && (token[0] === '.' || token[0] === '#') && AD_WORD.test(token.slice(1))) adNames.add(token[0] + CSS.escape(token.slice(1)));
     count++;
   }
   // 'https://user.example:80/path' -> 'user.example'. Cutting the text is many times faster than el.hostname, which parses the address.
@@ -158,6 +217,7 @@
       walker = null;
     }
     flush();
+    if (adNames.size || closed.size) lookLater(2000);
     if (count > MAX_TOKENS) observer?.disconnect();
     if (classLists.size > MAX_TOKENS) classLists.clear();
   }

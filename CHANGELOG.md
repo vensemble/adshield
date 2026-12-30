@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.9.0
+
+YouTube starts videos faster, empty places of ads disappear, and Google Analytics is simply blocked again.
+
+### YouTube
+- **The next video starts in about 0.35 s instead of 0.78 s**, as fast as without a blocker. Ads are now taken out of the answer of the server while it arrives. Before, AdShield waited for all of it
+- **Mobile site:** a video on m.youtube.com could stand still for about 10 seconds before it started. It now starts in about a second
+- Offers of YouTube itself are hidden: Premium banners, films and products next to and inside of the player
+- Checked without a blocker and with AdShield: videos, search, playlists, Shorts, embedded videos, live streams, YouTube Music and the mobile site. No ads were left
+
+### Other sites
+- **Empty places of ads are closed.** Many sites keep a gap, often with the word "Advertisement", when an ad is blocked. On 30 sites 14 of 124 such gaps were left. A box is only closed if its name speaks of ads and it stays empty, and it opens again if something arrives in it
+
+### Fixes
+- **Google Analytics, Tag Manager, Ad Manager and similar scripts are blocked again** instead of being answered with a neutral copy. In 3.8.0 test pages reported "file size does not match the original". Copies are now used only on sites named by a filter list
+- Exceptions for sites where such a copy breaks the page (`@@...$redirect-rule`) were ignored. They work now
+
+### Filters
+- Built-in lists from December 30, 2026
+- AdGuard Base, AdGuard Tracking Protection, AdGuard Annoyances and Peter Lowe's list were tested on 86 sites and not added: of 6,516 requests that still load, each would have stopped 7 to 12
+
 ## 3.8.0
 
 Ads disappear sooner, more cookie banners and ad walls are handled, and installing takes less work. All numbers compare this version with 3.7.0 on the same computer.

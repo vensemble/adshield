@@ -53,6 +53,11 @@ class Site(BaseHTTPRequestHandler):
             '/wall': HTML + '<div id="wall" style="position:fixed;inset:0;background:#fff">Please disable your ad blocker</div>',
             '/paint': '<!doctype html><title>x</title><body><p>text</p><div class="ad-wrapper" id="box" style="width:300px;height:250px;background:red">ad</div>'
                       '<script>window.drawn = 0; const look = (n) => requestAnimationFrame(() => setTimeout(() => { if (box.offsetHeight) window.drawn = 1; if (n) look(n - 1); })); look(5)</script>',
+            '/gaps': '''<!doctype html><title>x</title><body><p>text</p><style>div[id]{width:300px;height:250px;background:#eee}</style>
+<div id="label" class="zq-adunit-top"><span>Advertisement</span><script>var x = 'a long script that nobody can see on the page, longer than any label';</script></div>
+<div id="late" class="zqAdUnit"></div><div id="text" class="zq-adunit-top">A story about cats and dogs</div>
+<div id="logo" class="zq-adunit-top"><svg width="90" height="90"></svg></div><div id="header" class="zq-header"></div>
+<section style="display:grid;grid-template-columns:300px 300px"><div id="cell" class="zq-adunit-top"></div><div id="next">next</div></section>''',
             '/trap': HTML + '<a id="trap" href="http://trap.example/" style="position:fixed;inset:0;opacity:0"></a>',
         }.get(self.path.split('?')[0], HTML).replace('ADTAB', Site.ad_tab).encode()
         self.send_response(200)
@@ -186,6 +191,16 @@ def main():
             check('security policies', [r['condition']['requestDomains'] for r in made['rules'] if r['action']['type'] == 'modifyHeaders'] == [['four.example']])
             check('endings of addresses', by('requestDomains', 'com') and by('requestDomains', 'com')[0]['condition']['requestDomains'] == ['com'])
             check('a style next to its selector', made['cosmetic']['specific']['six.example'] == ['.k{top: 0 !important}'])
+            made = run('''async (text) => { const r = await convertLists([text]); return { rules: r.rules, rejected: [...r.rejected] }; }''', '\n'.join([
+                '||google-analytics.com^', '||google-analytics.com/analytics.js$script,redirect-rule=google-analytics_analytics.js',
+                '||google-analytics.com/analytics.js$script,redirect=google-analytics_analytics.js,domain=named.example', '||scorecardresearch.com/beacon.js$script,redirect=scorecardresearch_beacon.js',
+                '||pagead2.googlesyndication.com/pagead/js/adsbygoogle.js$script,xhr,redirect=googlesyndication_adsbygoogle.js',
+                '||lib.example/x.js$script,redirect=noopjs', '@@||lib.example/x.js$script,redirect-rule,domain=broken.example', '@@*$redirect-rule,domain=all.example']))
+            answers = [(r['action']['redirect']['extensionPath'][6:], r['condition']) for r in made['rules'] if r['action']['type'] == 'redirect']
+            of = lambda name: [c for n, c in answers if n.startswith(name)]
+            check('Analytics is blocked, with a stand-in only on sites named by a list', [c['initiatorDomains'] for c in of('google-analytics')] == [['named.example']] and not of('scorecard'), of('google-analytics'))
+            check('ad blocker detection with AdSense gets an answer', sorted((c['resourceTypes'][0], c.get('requestMethods')) for c in of('googlesyndication')) == [('script', None), ('xmlhttprequest', ['head'])], of('googlesyndication'))
+            check('sites where a stand-in does harm', of('noop.js')[0].get('excludedInitiatorDomains') == ['broken.example'] and all(c['excludedInitiatorDomains'] == ['all.example'] for c in of('googlesyndication')), of('noop.js'))
             tab = lambda line, url, opener='news.example': run('([l, u, o]) => matchesTabRule(readTabRules([l].flat()), u, o)', [line, url, opener])
             check('tabs by their address', tab('||bad.example^*go= - -', 'https://a.bad.example/x?go=1') and not tab('||bad.example^ - -', 'https://notbad.example/') and not tab('/x| - -', 'https://a.example/x?y')
                   and tab('* news.example -', 'https://any.example/') and not tab('* news.example -', 'https://any.example/', 'other.example') and not tab('* news.example -', 'https://www.news.example/')
@@ -200,6 +215,44 @@ def main():
             check('no general filters where they do harm', shown('#ad'))
             opened()
             run("(text) => setFilters(text)", '')
+
+            # ---------- Empty places for ads ----------
+            page.goto('http://news.example/gaps')
+            look = lambda: page.evaluate("Object.fromEntries(['label', 'late', 'text', 'logo', 'header', 'cell', 'next'].map((i) => { const s = getComputedStyle(document.getElementById(i)); return [i, s.display === 'none' ? 'closed' : s.visibility]; }))")
+            wait(500)
+            before = look()
+            wait(4500)
+            after = look()
+            check('empty places for ads are closed', set(before.values()) == {'visible'} and after['label'] == after['late'] == 'closed', after)
+            check('boxes with something inside stay open', after['text'] == after['logo'] == after['header'] == after['next'] == 'visible', after)
+            check('neighbours in a grid keep their place', after['cell'] == 'hidden' and page.evaluate("document.getElementById('next').offsetLeft") > 300, after)
+            page.evaluate("document.getElementById('late').innerHTML = '<p>Something real has arrived here</p>'")
+            wait(3500)
+            check('a box that is filled later opens again', look()['late'] == 'visible')
+
+            # ---------- YouTube: the answers of the server ----------
+            answer = '[{"playerResponse":{"playerAds":[1],"videoDetails":{"videoId":"abc-_1"},"adPlacements" : [{"a":1}],"adSlots":[],"title":"\\"adSlots\\" ї😀","playerConfig":{"audioConfig":{"muteOnStart":true}}}},{"watchNextResponse":{"adBreakHeartbeatParams":"q"}}]'
+            page.route('https://www.youtube.com/**', lambda r: r.fulfill(body=answer, content_type='application/json') if '/youtubei/' in r.request.url or '/other' in r.request.url
+                       else r.fulfill(content_type='text/html', body='<!doctype html><script>var ytInitialPlayerResponse = {"adPlacements":[1],"adSlots":[2],"videoDetails":{"videoId":"v"}};</script><p>x</p>'))
+            page.goto('https://www.youtube.com/watch?v=v')
+            check('YouTube: no ads in the first video', page.evaluate("JSON.stringify(ytInitialPlayerResponse)") == '{"videoDetails":{"videoId":"v"}}')
+            ask = '''async (path) => { const r = await fetch(path); const text = await r.text(); JSON.parse(text); return [text, r.url, r.type]; }'''
+            text, url, kind = page.evaluate(ask, '/youtubei/v1/get_watch?x=1')
+            check('YouTube: no ads in the next videos, the rest is untouched', not any(f'"{k}":' in text.replace('" :', '":') for k in ('playerAds', 'adPlacements', 'adSlots', 'adBreakHeartbeatParams'))
+                  and 'ї😀' in text and '"muteOnStart"' in text and url.endswith('/youtubei/v1/get_watch?x=1') and kind == 'basic', text)
+            check('YouTube: other answers are not changed', page.evaluate(ask, '/other')[0] == answer)
+            source = (ROOT / 'youtube.js').read_text('utf-8')
+            source = source[source.index('  const NAMES = new'):source.index('  function clean(')]
+            page.goto('http://news.example/')
+            check('YouTube: an answer may be cut anywhere', page.evaluate('''async (answer) => {
+              const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'], asked = new Map([['abc-_1', Date.now()]]);
+              ''' + source + '''
+              const pass = async (parts) => { const t = withoutAds(), w = t.writable.getWriter(), text = new Response(t.readable).text(); for (const x of parts) await w.write(x); await w.close(); return text; };
+              const bytes = new TextEncoder().encode(answer), whole = await pass([bytes]);
+              for (let i = 0; i <= bytes.length; i++) if (await pass([bytes.slice(0, i), bytes.slice(i)]) !== whole) return i;
+              return await pass([...bytes].map((x) => Uint8Array.of(x))) === whole && !whole.includes('muteOnStart') && whole.includes('no_ads');
+            }''', answer) is True)
+            page.unroute('https://www.youtube.com/**')
 
             # ---------- Hidden before it is drawn ----------
             late = 0

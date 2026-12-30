@@ -40,7 +40,7 @@ function serial(task) {
 // core - shared data, index_GROUP - selectors by token, popups_GROUP - ad domains for new tabs,
 // spec_N - rules and exceptions (x) for individual sites. Everything is kept apart by group,
 // so a change in the user's filters does not touch the large lists.
-const LAYOUT = 8; // bump when the layout changes: the data is then rebuilt automatically
+const LAYOUT = 9; // bump when the layout changes: the data is then rebuilt automatically
 const SHARDS = 256;
 const SPEC_KEYS = Array.from({ length: SHARDS }, (_, i) => 'spec_' + i);
 
@@ -447,7 +447,7 @@ async function hide(sender, tokens) {
   }
   if (selectors.length) insertHidingCss(sender, selectors); // the page does not wait for this
   if (!tokens && generic) loadIndex().catch(() => {}); // will be needed shortly
-  return generic;
+  return generic && groups.ads ? 'ads' : generic; // 'ads': boxes that stay empty may be closed as well
 }
 
 // ---------- Applying settings ----------

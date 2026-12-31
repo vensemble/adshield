@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.10.1
+
+Small optimizations, the same protection.
+
+- **Less work on pages with many marked ads.** The search for words such as "Sponsored" measured the page while it was still being built. It now waits for the next frame. On n-tv.de the work of AdShield fell from 124 to 38 ms, on most other sites it is unchanged
+- **The daily update with a regional list takes 0.3 s of work instead of 1.1 s** if nothing has changed: these lists and your own filters are only converted again after a change
+
 ## 3.10.0
 
 Ads that look like ordinary content are found as well, and ads of local networks are blocked without any settings.

@@ -710,6 +710,7 @@ const asText = (value) => JSON.stringify(value, (key, v) => (v && typeof v === '
 
 // Converts the user's filters ('mine') and subscribed lists ('subs'). Must run inside serial().
 async function compileCustom(groups) {
+  await chrome.storage.local.remove('customPrint'); // set again by the next update, when everything is known to be in place
   const stored = await chrome.storage.local.get(groups.flatMap((g) => ['rules_' + g, 'cos_' + g]));
   const before = {}, after = {}, update = {};
   for (const g of groups) {
@@ -882,7 +883,14 @@ async function updateLists() {
       return fresh && s.on ? { ...s, updated: fresh.updated, error: fresh.error } : s;
     });
     await chrome.storage.local.set({ subs: merged });
+    // Nothing new in the regional, custom and own filters: what was made of them stays in use.
+    const { myFilters = '', customPrint } = await chrome.storage.local.get(['myFilters', 'customPrint']);
+    const keys = merged.filter((s) => s.on).map((s) => subKey(s.url));
+    const texts = await chrome.storage.local.get(keys);
+    const print = [chrome.runtime.getManifest().version, LAYOUT, ...keys, await fingerprint([myFilters, ...keys.map((k) => texts[k] ?? '')])].join();
+    if (print === customPrint) return apply();
     await compileCustom(['mine', 'subs']);
+    await chrome.storage.local.set({ customPrint: print });
   });
   if (errors.length === BASE.length) throw errors[0];
 }

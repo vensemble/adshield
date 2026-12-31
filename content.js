@@ -135,11 +135,20 @@
     closed.set(box, [property, box.style.getPropertyValue(property), box.style.getPropertyPriority(property), label]);
     box.style.setProperty(property, property === 'display' ? 'none' : 'hidden', 'important');
   }
-  function closeLabelled() {
+  // New words are looked at right after the next frame: the page is laid out then, and measuring costs next to nothing.
+  // While the page is still being built, every measurement would make the browser lay it out once more.
+  let looking = false;
+  function lookAtLabels() {
+    if (!closing || looking || !labels.some(([, looks]) => !looks)) return;
+    looking = true;
+    requestAnimationFrame(() => setTimeout(() => { looking = false; if (!stopped) closeLabelled(true); }));
+  }
+  function closeLabelled(onlyNew = false) {
     if (!closing || !labels.length) return;
     // First everything is measured, then closed: the page is laid out only once.
     const found = [], later = [];
     for (const [label, looks] of labels) {
+      if (onlyNew && looks) { later.push([label, looks]); continue; }
       if (!label.isConnected || !LABEL.test(label.firstChild?.data)) continue;
       if (label.offsetWidth && label.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
         const card = cardOf(label);
@@ -181,7 +190,7 @@
   const lookLater = (ms) => { if (closing) lookTimer ??= setTimeout(() => requestIdleCallback(closeEmpty, { timeout: 500 }), ms); };
   function startClosing() {
     closing = true;
-    closeLabelled();
+    lookAtLabels();
     if (document.readyState === 'complete') lookLater(1000);
     else addEventListener('load', () => lookLater(1000), { once: true });
     setTimeout(() => lookLater(0), 4000); // pages that load for ever
@@ -276,7 +285,7 @@
       walker = null;
     }
     flush();
-    closeLabelled();
+    lookAtLabels();
     if (adNames.size || closed.size) lookLater(2000);
     if (count > MAX_TOKENS) observer?.disconnect();
     if (classLists.size > MAX_TOKENS) classLists.clear();
@@ -336,7 +345,7 @@
       walker ??= walk(document);
       advance(performance.now() + SLICE_MS / 2);
       flush();
-      closeLabelled();
+      lookAtLabels();
       later(looks > 2 ? 60 : 15);
     }
     later(5);

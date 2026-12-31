@@ -288,6 +288,11 @@ def main():
                 after = run(state)
                 same = [a == b for a, b in zip(before[0], after[0])]
                 check('regional lists are turned on for the languages of the browser', [x['name'] for x in run("chrome.storage.local.get('subs').then((s) => s.subs)")][:1] == ['EasyList Germany'])
+                run('updateOnce()')
+                again = "(async () => { let n = 0; const old = compileCustom; self.compileCustom = (g) => { n++; return old(g); }; try { await updateOnce(); } finally { self.compileCustom = old; } return n; })()"
+                kept = run(again)
+                run("setFilters('news.example##.changed-later')")
+                check('regional and own filters are only converted after a change', [kept, run(again), run(again)] == [0, 1, 0])
                 check('lists without changes are not converted again', sum(same) >= 2 and after[2] > before[2] and (not all(same) or before[1] == after[1]), same)
 
             # ---------- Actions for single sites, each run as on its page ----------

@@ -6,11 +6,12 @@ importScripts('lists.js', 'early.js', 'unpack.js', 'procedural.js', 'scriptlets/
 const BASE = Object.keys(LIST_URLS); // built-in lists: ads, privacy, cookies, annoyances
 const GROUPS = [...BASE, 'subs', 'mine']; // plus subscribed lists and the user's own filters
 const STATIC_ONLY = ['strict', 'links']; // rulesets that never need downloading
+const YOUTUBE = ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'];
 const YOUTUBE_PARTS = ['shorts', 'playables']; // parts of YouTube that can be hidden, each with a style of the same name
 const DEFAULTS = {
   enabled: true,
   sites: [],
-  groups: { ads: true, privacy: true, cookies: true, annoyances: true, strict: true, links: true, shorts: false, playables: false },
+  groups: { ads: true, privacy: true, cookies: true, annoyances: true, strict: true, links: true, shorts: false, playables: false, sponsors: false, sponsorsAuto: false },
   pausedUntil: 0, // time when a temporary pause ends
 };
 const BADGE_COLOR = '#0f766e';
@@ -602,22 +603,27 @@ async function apply() {
 
   // The same for scripts and styles that are added to pages of particular sites.
   const player = enabled && on('ads'), hidden = YOUTUBE_PARTS.filter((part) => enabled && groups[part]);
-  const scriptStamp = JSON.stringify([version, player, on('cookies'), on('annoyances'), hidden, sites]);
+  const sponsors = enabled && (groups.sponsors || groups.sponsorsAuto);
+  const scriptStamp = JSON.stringify([version, player, on('cookies'), on('annoyances'), hidden, sponsors, sites]);
   // The browser is asked as well: a script that got lost would otherwise never come back.
-  const wanted = [player && 'youtube', player && 'twitch', ...hidden].filter(Boolean);
+  const wanted = [player && 'youtube', player && 'twitch', ...hidden, sponsors && 'sponsor'].filter(Boolean);
   const present = (await chrome.scripting.getRegisteredContentScripts()).map((s) => s.id);
   if ((await chrome.storage.local.get('scripts')).scripts !== scriptStamp || !wanted.every((id) => present.includes(id))) {
     await chrome.storage.local.remove('scripts');
     await chrome.scripting.unregisterContentScripts();
     const scripts = [];
-    if (player) scripts.push({ ...pageScript('youtube', ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'], ['youtube.js'], sites), css: ['youtube.css'] });
+    if (player) scripts.push({ ...pageScript('youtube', YOUTUBE, ['youtube.js'], sites), css: ['youtube.css'] });
     if (player) scripts.push({ ...pageScript('twitch', ['*://*.twitch.tv/*'], ['twitch.js'], sites), css: ['twitch.css'] });
     for (const part of hidden) scripts.push({
       id: part, matches: ['*://*.youtube.com/*'], css: [part + '.css'], runAt: 'document_start', ...except(sites),
     });
+    if (sponsors) scripts.push({
+      id: 'sponsor', matches: YOUTUBE, js: ['sponsor.js'], css: ['sponsor.css'], runAt: 'document_start', allFrames: true, ...except(sites),
+    });
     if (scripts.length) await chrome.scripting.registerContentScripts(scripts);
     await chrome.storage.local.set({ scripts: scriptStamp });
     await switchParts(hidden, sites);
+    if (sponsors) await addSponsors(sites);
   }
   await chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: enabled });
   await chrome.action.setBadgeBackgroundColor({ color: BADGE_COLOR });
@@ -639,6 +645,56 @@ async function switchParts(hidden, sites) {
       if (hide) await chrome.scripting.insertCSS({ target, files });
     } catch { /* the tab was closed or shows an error page */ }
   })));
+}
+
+// ---------- Sponsored parts of videos ----------
+
+// Tabs that are already open. Their script asks again after every change of the settings, so it is never taken out.
+async function addSponsors(sites) {
+  const tabs = await chrome.tabs.query({ url: YOUTUBE, discarded: false });
+  await Promise.all(tabs.filter((tab) => !isAllowed(hostOf(tab.url), sites)).map(async (tab) => {
+    try {
+      const target = { tabId: tab.id }, files = ['sponsor.css'];
+      await chrome.scripting.removeCSS({ target, files }); // never two copies
+      await chrome.scripting.insertCSS({ target, files });
+      await chrome.scripting.executeScript({ target, files: ['sponsor.js'] });
+    } catch { /* the tab was closed or shows an error page */ }
+  }));
+}
+
+// The database is asked with the first four characters of a hash. They fit many videos, all of them are sent,
+// and the right one is chosen here: the server does not learn which video is watched.
+const SPONSORS = 'https://sponsor.ajay.app/api/skipSegments/';
+async function sponsoredParts(id) {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id)));
+  const start = [...bytes.subarray(0, 2)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const r = await fetch(SPONSORS + start, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000) });
+  if (!r.ok) return []; // 404: nothing is known about any of these videos
+  const videos = await r.json();
+  const found = (Array.isArray(videos) ? videos : []).find((v) => v?.videoID === id)?.segments ?? [];
+  return joinParts(found
+    .filter((s) => s.category === 'sponsor' && s.actionType === 'skip' && (s.votes >= 0 || s.locked) && s.segment?.every(Number.isFinite))
+    .map((s) => [s.segment[0], s.segment[1], Number(s.videoDuration) || 0])
+    .filter(([from, to]) => from >= 0 && to - from >= 1));
+}
+// Parts that overlap or touch are skipped in one step.
+function joinParts(parts) {
+  const joined = [];
+  for (const [from, to, length] of parts.toSorted((a, b) => a[0] - b[0])) {
+    const last = joined.at(-1);
+    if (last && from <= last[1] + 0.5 && last[2] === length) last[1] = Math.max(last[1], to);
+    else joined.push([from, to, length]);
+  }
+  return joined;
+}
+async function sponsors(sender, id) {
+  const { enabled, sites, groups } = await getSettings();
+  if (!enabled || !(groups.sponsors || groups.sponsorsAuto) || !/^[\w-]{11}$/.test(id)) return null;
+  if (!sender.tab || !/(?:^|\.)youtube(?:-nocookie)?\.com$/.test(hostOf(sender.url)) || isAllowed(hostOf(sender.tab.url ?? sender.url), sites)) return null;
+  const parts = await sponsoredParts(id);
+  if (!parts.length) return null;
+  const lang = pickLang((await chrome.storage.local.get('lang')).lang);
+  return { parts, auto: groups.sponsorsAuto, text: { skip: translate(lang, 'skipSponsor'), skipped: translate(lang, 'sponsorSkipped') } };
 }
 
 async function saveSettings(change) {
@@ -1071,6 +1127,10 @@ const PAGE_ACTIONS = { // only from the extension's own pages
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg.type === 'hide') {
     hide(sender, msg.tokens ?? null).then(reply, () => reply(false)); // the tab may already be closed
+    return true;
+  }
+  if (msg.type === 'sponsors') {
+    sponsors(sender, String(msg.video)).then(reply, () => reply(null)); // without an answer the video just plays
     return true;
   }
   if (msg.type === 'press') {

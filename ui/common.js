@@ -27,6 +27,8 @@ const GROUPS_SHOWN = Object.keys(GROUP_ICONS);
 const YOUTUBE_ICONS = { // only in the dashboard, off by default
   shorts: '<rect x="6" y="2.500" width="12" height="19" rx="3"/><path d="m10.500 9 4 3-4 3z"/>',
   playables: '<rect x="2.500" y="6.500" width="19" height="11" rx="5.500"/><path d="M8 10v4M6 12h4M15 13.500v.01M17.500 10.500v.01"/>',
+  sponsors: '<path d="m5 6 8.500 6L5 18z"/><path d="M18 6v12"/>',
+  sponsorsAuto: '<path d="m3 6 7.500 6L3 18zM11.500 6l7.500 6-7.500 6zM21.500 6v12"/>',
 };
 
 function svg(content, viewBox = '0 0 24 24', width = 20, height = 20) {

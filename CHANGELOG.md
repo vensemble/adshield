@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.12.0
+
+A button that skips advertising by the creators themselves.
+
+- **Skip sponsors in YouTube videos.** Two new switches in the settings, both off until you turn them on. One shows a "Skip sponsor" button while a sponsored part is playing, the other skips such parts by itself and lets you go back for five seconds. Works on YouTube, its mobile site, in embedded videos and in full screen
+- The times come from the public database of [SponsorBlock](https://sponsor.ajay.app), where viewers mark and rate them. Videos that nobody has marked have no button
+- The server gets four characters of a hash that fit many videos, not the video itself. It sees your IP address. More in [PRIVACY.md](PRIVACY.md)
+
 ## 3.11.0
 
 Two large lists that AdShield had lost are back, and lists are only turned on by you.

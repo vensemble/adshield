@@ -29,3 +29,5 @@ The files in `data/` and `scriptlets/` contain or are made from filter lists by 
 Most files in `noop/` are neutral stand-ins for ad and tracking scripts, taken unchanged from uBlock Origin, https://github.com/gorhill/uBlock, Copyright (C) Raymond Hill and contributors, GPL-3.0-or-later. `noop/google-ima.js` is based on a shim from Mozilla's web compatibility extension, under the Mozilla Public License 2.0. The notices are kept in the files.
 
 `twitch.js` is written for AdShield. Its method (spare sessions of the same channel, the kinds of players to ask for and requests without an account) comes from TwitchAdSolutions by pixeltris and contributors, https://github.com/pixeltris/TwitchAdSolutions, and its fork by ryanbr, https://github.com/ryanbr/TwitchAdSolutions. Both are published under the MIT License, Copyright (c) 2020-present TwitchAdSolutions Contributors.
+
+`sponsor.js` is written for AdShield. While its switch is on, it uses the public database of SponsorBlock, https://sponsor.ajay.app, by Ajay Ramachandran and contributors, licensed under CC BY-NC-SA 4.0. No part of the database is included in AdShield.

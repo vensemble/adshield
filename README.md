@@ -82,6 +82,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 💪 **Strict mode** | Also blocks social widgets, marketing tools and crypto miners |
 | 📱 **No Shorts** | Optional switch that removes Shorts from YouTube |
 | 🎮 **No Playables** | Optional switch that removes games from YouTube |
+| ⏭️ **Skip sponsors** | Optional button that jumps over advertising by the creator inside a YouTube video, or skips it by itself. The times come from the community of [SponsorBlock](https://sponsor.ajay.app), so new and small videos may have none |
 | ⏸️ **Pause** | Turns protection off for 30 minutes and back on by itself |
 | 🌍 **Regional lists** | Lists for 23 languages. None is on until you choose it, with one click: from German, French and Spanish to Ukrainian, Czech, Nordic, Arabic, Hebrew, Indonesian and Korean |
 | 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL. Lines that will not work are pointed out |
@@ -280,6 +281,7 @@ flowchart LR
 | `twitch.css` | Hides ads around the Twitch player and on its pages |
 | `shorts.css` | Hides YouTube Shorts when the switch is on |
 | `playables.css` | Hides YouTube Playables (games) when the switch is on |
+| `sponsor.js`, `sponsor.css` | The "Skip sponsor" button on YouTube when the switch is on |
 | `ui/` | Menu, dashboard, element picker and translations |
 | `noop/` | Empty and neutral stand-ins for ad scripts, most of them from uBlock Origin |
 | `data/` | Compressed built-in copy of the lists, used until fresh ones are downloaded a few seconds after the installation. The two HaGeZi lists are only downloaded |
@@ -368,6 +370,7 @@ flowchart LR
 | [Fanboy Cookie List, Fanboy Annoyances](https://easylist.to) | Cookie banners and annoyances | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | [HaGeZi Multi Pro++ mini, Pop-Up Ads](https://gitlab.com/hagezi/mirror) | Trackers and pop-up tabs | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) |
 | [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) by pixeltris and contributors, and its active fork by [ryanbr](https://github.com/ryanbr/TwitchAdSolutions) | Twitch: the method of spare sessions, the kinds of players and signed-out requests. The code in [`twitch.js`](twitch.js) is our own | [MIT](https://github.com/pixeltris/TwitchAdSolutions/blob/master/LICENSE), Copyright (c) 2020-present TwitchAdSolutions Contributors |
+| [SponsorBlock](https://sponsor.ajay.app) by Ajay Ramachandran and contributors | Times of sponsored parts in YouTube videos, only if you turn the switch on. Nothing of it is part of AdShield | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | [AdShield list](filters/adshield.txt) | Our own small additions | GPL-3.0 |
 
 **See for yourself:** the addresses of all lists are in [`lists.js`](https://github.com/vensemble/adshield/blob/v3.2.0/lists.js#L6-L20), and the files made from uBlock Origin filters say so in their [first line](scriptlets/0.js).

@@ -11,6 +11,7 @@ To run it locally:
 
 The parts do not depend on each other and can run at the same time. --shard divides the regional lists of the part "lists".
 """
+import hashlib
 import json
 import sys
 import tempfile
@@ -470,6 +471,80 @@ def main():
             ids = run('chrome.scripting.getRegisteredContentScripts().then((l) => l.map((s) => s.id))')
             check('YouTube and Twitch scripts are registered', {'youtube', 'twitch', 'shorts', 'playables'} <= set(ids), ids)
             set_(groups={'shorts': False, 'playables': False})
+
+            # ---------- YouTube: sponsored parts of a video ----------
+            check('the search for sponsors is off until it is chosen', 'sponsor' not in ids and run("getSettings().then((s) => [s.groups.sponsors, s.groups.sponsorsAuto])") == [False, False])
+            # The database is played by the test. What it is asked is written down.
+            run("""() => { self.asked = []; const old = self.fetch; self.fetch = (url, options) => {
+              if (!String(url).startsWith(SPONSORS)) return old(url, options);
+              asked.push([url, options.credentials, options.cache]);
+              const part = (from, to, more) => ({ category: 'sponsor', actionType: 'skip', segment: [from, to], votes: 1, locked: 0, videoDuration: 40, ...more });
+              return Promise.resolve(new Response(JSON.stringify([
+                { videoID: 'otherVideo_', segments: [part(0, 39)] },
+                { videoID: 'sponsored_1', segments: [part(8, 14), part(3, 9), part(20, 30, { votes: -1 }), part(20, 30, { category: 'intro' }), part(20, 30, { videoDuration: 90 }), part(33, 36)] },
+              ])));
+            }; }""")
+            # A silent sound of 40 seconds stands in for the video.
+            context.route('https://www.youtube.com/**', lambda r: r.fulfill(content_type='text/html', body="""<!doctype html><title>x</title><body><div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px" onclick="window.clicks = (window.clicks ?? 0) + 1"><video muted style="width:640px;height:360px"></video></div>
+              <script>const b = new Uint8Array(44 + 320000).fill(128), d = new DataView(b.buffer); [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']].forEach(([i, t]) => [...t].forEach((c, k) => { b[i + k] = c.charCodeAt(0); }));
+              d.setUint32(4, 320036, true); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); d.setUint32(40, 320000, true);
+              const v = document.querySelector('video'); v.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); v.play();</script>"""))
+            tube = context.new_page()
+            at = lambda: tube.evaluate("document.querySelector('video').currentTime")
+            to = lambda t: (tube.evaluate("(t) => { document.querySelector('video').currentTime = t; }", t), tube.wait_for_timeout(700))
+            label = lambda: tube.evaluate("document.querySelector('.adshield-skip')?.textContent ?? ''")
+            tube.goto('https://www.youtube.com/watch?v=sponsored_1')
+            tube.wait_for_timeout(500)
+            check('nothing is asked while the switch is off', run('asked') == [] and label() == '')
+            set_(groups={'sponsors': True})  # the tab is already open
+            tube.wait_for_timeout(800)
+            to(1)
+            before = label()
+            to(4)
+            check('the button appears in a sponsored part only', [before, label()] == ['', 'Skip sponsor'], [before, label()])
+            digest = hashlib.sha256(b'sponsored_1').hexdigest()
+            check('the database gets four characters of a hash and nothing else', run('asked') == [[f'https://sponsor.ajay.app/api/skipSegments/{digest[:4]}', 'omit', 'no-store']], run('asked'))
+            tube.click('.adshield-skip')
+            tube.wait_for_timeout(500)
+            check('one click goes to the end, over parts that overlap', 14 <= at() < 16 and label() == '' and tube.evaluate('window.clicks ?? 0') == 0, [at(), label()])
+            to(4)
+            tube.evaluate("document.querySelector('video').addEventListener('seeking', (e) => { e.target.currentTime = 5; }, { once: true })")
+            tube.click('.adshield-skip')
+            tube.wait_for_timeout(900)
+            check('a skip that the player takes back is repeated', 14 <= at() < 16, at())
+            to(4)
+            check('who goes back sees the button again', label() == 'Skip sponsor')
+            to(22)
+            check('rejected parts, other kinds and times of another cut are left out', label() == '')
+            to(34)
+            tube.evaluate("document.querySelector('#movie_player').classList.add('ad-showing')")
+            tube.wait_for_timeout(600)
+            check('no button during an ad of YouTube', label() == '')
+            tube.evaluate("document.querySelector('#movie_player').classList.remove('ad-showing')")
+            tube.evaluate("history.pushState({}, '', '/watch?v=otherVideo_')")
+            to(35)
+            other = label()
+            tube.evaluate("history.pushState({}, '', '/')")  # the small player goes on
+            to(5)
+            check('every video has its own parts, also in the small player', [other, label()] == ['Skip sponsor'] * 2, [other, label()])
+            set_(groups={'sponsorsAuto': True})
+            tube.goto('https://www.youtube.com/watch?v=sponsored_1')
+            tube.wait_for_timeout(4200)
+            check('a sponsored part is skipped by itself', at() >= 14 and label() == 'Sponsor skipped · Undo', [at(), label()])
+            tube.click('.adshield-skip')
+            tube.wait_for_timeout(700)
+            check('"undo" goes back and it is not skipped again', 3 <= at() < 6 and label() == 'Skip sponsor', [at(), label()])
+            set_(groups={'sponsors': False, 'sponsorsAuto': False})
+            tube.wait_for_timeout(800)
+            check('the switch works in open tabs', label() == '', label())
+            set_(groups={'sponsors': True}, site='youtube.com', siteAllowed=True)
+            count = run('asked.length')
+            tube.reload()
+            tube.wait_for_timeout(1000)
+            check('nothing is asked on an excluded site', run('asked.length') == count)
+            set_(groups={'sponsors': False}, site='youtube.com', siteAllowed=False)
+            tube.close()
+            context.unroute('https://www.youtube.com/**')
             loads(ad)
             wait(500)
             opened()

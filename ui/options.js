@@ -76,7 +76,7 @@ const chips = CATALOG.map((list) => {
     const on = chip.getAttribute('aria-pressed') !== 'true';
     chip.setAttribute('aria-pressed', on);
     chip.classList.add('wait');
-    await run('sub', { ...list, on }, on ? T('updating') : '');
+    await run('sub', { url: list.url, name: list.name, on }, on ? T('updating') : '');
     chip.classList.remove('wait');
   };
   $('regional').append(chip);

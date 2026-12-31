@@ -66,7 +66,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 
 | | |
 |---|---|
-| 🚫 **Ads** | Blocks banners, ad scripts and video ads, and closes the empty places they leave |
+| 🚫 **Ads** | Blocks banners, ad scripts and video ads, closes the empty places they leave, and hides articles and products marked as sponsored |
 | ▶️ **YouTube** | No ads before and in videos, in search, Shorts, live streams, embedded videos and YouTube Music. Videos start as fast as without a blocker |
 | 🎮 **Twitch** (beta) | Replaces ads inside live streams with the stream itself, without a reload, and removes sponsor banners and paid places |
 | 🕵️ **Trackers** | Stops analytics, tracking pixels and telemetry |
@@ -83,7 +83,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 📱 **No Shorts** | Optional switch that removes Shorts from YouTube |
 | 🎮 **No Playables** | Optional switch that removes games from YouTube |
 | ⏸️ **Pause** | Turns protection off for 30 minutes and back on by itself |
-| 🌍 **Regional lists** | One-click lists for 22 languages, from German, French and Spanish to Ukrainian, Czech, Nordic, Arabic, Hebrew, Indonesian and Korean |
+| 🌍 **Regional lists** | Lists for 23 languages. Those for the languages of your browser are turned on automatically, the others with one click: from German, French and Spanish to Ukrainian, Czech, Nordic, Arabic, Hebrew, Indonesian and Korean |
 | 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL. Lines that will not work are pointed out |
 | 📊 **Statistics** | See what was blocked today and over the last 14 days |
 | 💾 **Backup** | Export and import all settings as one file |

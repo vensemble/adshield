@@ -60,7 +60,7 @@ def main():
     with sync_playwright() as p, tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         context = p.chromium.launch_persistent_context(
             profile, channel='chromium', headless=True,
-            args=[f'--disable-extensions-except={ROOT}', f'--load-extension={ROOT}'])
+            args=['--accept-lang=en-US', f'--disable-extensions-except={ROOT}', f'--load-extension={ROOT}'])
         context.on('request', lambda r: requests.append(r) if r.service_worker else None)
         worker = context.service_workers[0] if context.service_workers else context.wait_for_event('serviceworker')
         for _ in range(100):  # the built-in lists are still being set up right after the installation

@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.10.0
+
+Ads that look like ordinary content are found as well, and ads of local networks are blocked without any settings.
+
+### More ads are blocked
+- **Regional lists turn on by themselves** for the languages of the browser, at most three. Before, a German, Italian or Czech reader had to find them in the settings, and ads of local networks stayed. This happens once: a list that you turn off stays off
+- **Sponsored cards.** A card in a list of articles or products is hidden if it carries a mark such as "Sponsored by", "Anzeige", "Реклама" or "Publicité". Links to the page for advertisers, menus, tables, forms and articles about advertising are left alone
+- **Places with only the word "Advertisement"** are closed whatever their name is
+- On the same 73 pages, 41 marked ads were visible with 3.9.0, and 4 now
+- **35 more ad and tracking servers**, among them all of doubleclick.net, TikTok Ads, Unity Ads and usage data of Yahoo, Apple, Xiaomi, OPPO, realme and Huawei. Their owners can still use them on their own sites
+- A list for Russian sites, so there are 23 regional lists
+- Rules for AliExpress, Seznam, WELT, n-tv, BILD and Le Monde
+
+### Fixes
+- With a regional or custom list, the browser had to read all rules again after every daily update, even if nothing had changed
+
 ## 3.9.0
 
 YouTube starts videos faster, empty places of ads disappear, and Google Analytics is simply blocked again.

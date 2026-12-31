@@ -91,6 +91,51 @@ _advertising_banner.$image,media,object,subdocument,xmlhttprequest
 ##object[data*="/ads-banner."]
 ##iframe[src*="/ads-banner."]
 
+! ---------- Ads that mark themselves as such and were still found on these sites ----------
+aliexpress.com,aliexpress.us##.search-item-card-wrapper-gallery div:has-text(/^Ad$/):upward(.search-item-card-wrapper-gallery)
+seznam.cz##.gadget:has(.mol-gadget-header-title__additional-title)
+welt.de##.c-tag-cloud-compact-stage
+n-tv.de##div[class^="widget-menu-ads-linklist_"]
+bild.de##section.block--titled:has(> .stage-block-title > .stage-block-title__ad-label)
+lemonde.fr##.ds-area--pub
+
+! ---------- Servers for ads and usage data that the public lists only block in part. Their owners may use them on their own sites ----------
+||doubleclick.net^$third-party
+||googlesyndication.com^$third-party
+||googleanalytics.com^$third-party
+||an.facebook.com^$third-party
+||ads-api.twitter.com^$third-party
+||ads.tiktok.com^$third-party
+||ads-api.tiktok.com^$third-party
+||ads-sg.tiktok.com^$third-party
+||business-api.tiktok.com^$third-party
+||log.byteoversea.com^$third-party
+||log.fc.yahoo.com^$third-party
+||partnerads.ysm.yahoo.com^$third-party
+||udcm.yahoo.com^$third-party
+||gemini.yahoo.com^$third-party
+||analytics.query.yahoo.com^$third-party
+||adtech.yahooinc.com^$third-party
+||unityads.unity3d.com^$third-party
+||iadsdk.apple.com^$third-party
+||api-adservices.apple.com^$third-party
+||books-analytics-events.apple.com^$third-party
+||notes-analytics-events.apple.com^$third-party
+||weather-analytics-events.apple.com^$third-party
+||data.mistat.xiaomi.com^$third-party
+||data.mistat.rus.xiaomi.com^$third-party
+||data.mistat.india.xiaomi.com^$third-party
+||tracking.rus.miui.com^$third-party
+||ads.oppomobile.com^$third-party
+||adsfs.oppomobile.com^$third-party
+||bdapi-ads.realmemobile.com^$third-party
+||bdapi-in-ads.realmemobile.com^$third-party
+||iot-logser.realme.com^$third-party
+||iot-eu-logser.realme.com^$third-party
+||grs.hicloud.com^$third-party
+||analytics.s3.amazonaws.com^$third-party
+||analyticsengine.s3.amazonaws.com^$third-party
+
 ! ---------- Leftover boxes of an ad network ----------
 ##[id^="yandex_rtb_"]
 

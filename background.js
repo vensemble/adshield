@@ -40,7 +40,7 @@ function serial(task) {
 // core - shared data, index_GROUP - selectors by token, popups_GROUP - ad domains for new tabs,
 // spec_N - rules and exceptions (x) for individual sites. Everything is kept apart by group,
 // so a change in the user's filters does not touch the large lists.
-const LAYOUT = 9; // bump when the layout changes: the data is then rebuilt automatically
+const LAYOUT = 10; // bump when the layout changes: the data is then rebuilt automatically
 const SHARDS = 256;
 const SPEC_KEYS = Array.from({ length: SHARDS }, (_, i) => 'spec_' + i);
 
@@ -704,6 +704,10 @@ async function convertSubs() {
   return convertLists(keys.map((k) => texts[k]).filter(Boolean));
 }
 
+// The storage returns the keys of objects in alphabetical order: without sorting, the same rules would never look the same.
+const asText = (value) => JSON.stringify(value, (key, v) => (v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+
 // Converts the user's filters ('mine') and subscribed lists ('subs'). Must run inside serial().
 async function compileCustom(groups) {
   const stored = await chrome.storage.local.get(groups.flatMap((g) => ['rules_' + g, 'cos_' + g]));
@@ -713,7 +717,7 @@ async function compileCustom(groups) {
     before[g] = stored['cos_' + g];
     after[g] = update['cos_' + g] = cosmetic;
     update['rules_' + g] = rules;
-    if (JSON.stringify(stored['rules_' + g] ?? []) !== JSON.stringify(rules)) update.customStamp = Date.now();
+    if (asText(stored['rules_' + g] ?? []) !== asText(rules)) update.customStamp = Date.now();
   }
   await updateData(before, after, update);
   await apply();
@@ -819,7 +823,17 @@ async function fingerprint(texts) {
   }
   return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
+// Ads of local networks are only known to the regional lists. Those for the languages of the browser are turned on once:
+// a list that the user turns off or removes later stays off.
+async function addRegional() {
+  const { subs = [], regional } = await chrome.storage.local.get(['subs', 'regional']);
+  if (regional) return;
+  const missing = regionalLists(navigator.languages).filter((l) => !subs.some((s) => s.url === l.url));
+  await chrome.storage.local.set({ regional: true, subs: [...subs, ...missing.map(({ url, name }) => ({ url, name, on: true }))] });
+}
+
 async function updateLists() {
+  await serial(addRegional);
   // Each group updates on its own: one unavailable server does not hold back the others.
   const { subs = [] } = await chrome.storage.local.get('subs');
   const [base, freshSubs] = await Promise.all([

@@ -58,6 +58,7 @@ class Site(BaseHTTPRequestHandler):
 <div id="late" class="zqAdUnit"></div><div id="text" class="zq-adunit-top">A story about cats and dogs</div>
 <div id="logo" class="zq-adunit-top"><svg width="90" height="90"></svg></div><div id="header" class="zq-header"></div>
 <section style="display:grid;grid-template-columns:300px 300px"><div id="cell" class="zq-adunit-top"></div><div id="next">next</div></section>''',
+            '/labels': '''<!doctype html><meta charset="utf-8"><title>x</title><body><style>.tile{width:300px;height:140px}.g{width:300px;height:250px}</style><nav><a href="/ads">Реклама</a></nav><main><h1>News</h1><div><div class="tile" id="normal"><a href="/normal"><h3>A headline about normal that is long enough</h3><p style="height:60px">Text</p></a></div><div class="tile" id="native"><a href="/native"><h3>A headline about native that is long enough</h3><p style="height:60px">Text</p></a><span>Sponsored by Verizon</span></div><div class="tile" id="deep"><a href="/deep"><h3>A headline about deep that is long enough</h3><p style="height:60px">Text</p></a><div><i>Anzeige</i></div></div><div class="tile" id="decoy"><a href="/decoy"><h3>A headline about decoy that is long enough</h3><p style="height:60px">Text</p></a><span style="display:none">Sponsored</span></div><div class="tile" id="initials"><a href="/initials"><h3>A headline about initials that is long enough</h3><p style="height:60px">Text</p></a><span>AD</span></div><div class="tile" id="topic"><a href="/topic"><h3>A headline about topic that is long enough</h3><p style="height:60px">Text</p></a><a href="/t">Реклама</a></div><div class="tile" id="talk"><a href="/talk"><h3>A headline about talk that is long enough</h3><p style="height:60px">Text</p></a><span>Sponsored content is a problem, says an expert</span></div></div><section class="g" id="blank"><div>PUBBLICITÀ</div></section><table><tr id="row"><td><a href="/1">A row of a table with some text</a></td><td><span>Promoted</span></td></tr></table></main><footer id="foot"><div class="g"><span>Реклама</span></div></footer>''',
             '/trap': HTML + '<a id="trap" href="http://trap.example/" style="position:fixed;inset:0;opacity:0"></a>',
         }.get(self.path.split('?')[0], HTML).replace('ADTAB', Site.ad_tab).encode()
         self.send_response(200)
@@ -73,7 +74,7 @@ class Site(BaseHTTPRequestHandler):
 def start(p, profile, rules):
     # Now and then the worker starts before Playwright is listening and is never reported: then once more.
     for attempt in range(4):
-        context = p.chromium.launch_persistent_context(f'{profile}/{attempt}', channel='chromium', headless=True, viewport={'width': 1200, 'height': 800}, args=[
+        context = p.chromium.launch_persistent_context(f'{profile}/{attempt}', channel='chromium', headless=True, viewport={'width': 1200, 'height': 800}, args=['--accept-lang=en-US' + (',de' if 'engine' in PARTS else ''),
             f'--disable-extensions-except={ROOT}', f'--load-extension={ROOT}', f"--host-resolver-rules={','.join(rules)}"])
         for _ in range(50):
             if context.service_workers:
@@ -230,6 +231,22 @@ def main():
             wait(3500)
             check('a box that is filled later opens again', look()['late'] == 'visible')
 
+            # ---------- Ads that are marked with a word ----------
+            page.goto('http://news.example/labels')
+            shown_ids = lambda: page.evaluate("[...document.querySelectorAll('[id]')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.id)")
+            wait(1500)
+            got = shown_ids()
+            check('cards marked as ads are hidden', not {'native', 'deep'} & set(got), got)
+            wait(3500)
+            got = shown_ids()
+            check('a place with only the word is closed', 'blank' not in got, got)
+            check('no card is hidden without a visible mark', {'normal', 'decoy', 'initials', 'topic', 'talk', 'row', 'foot'} <= set(got), got)
+            page.evaluate("document.querySelector('#native span').textContent = 'By our editors'; document.querySelector('main').append(document.createElement('p'))")
+            wait(4000)
+            check('a card that is used again for something else comes back', 'native' in shown_ids())
+            check('regional lists by language', run('''() => [['de-DE', 'en-US', 'sk'], ['en-US'], ['nb-NO', 'da'], ['ru', 'uk', 'pl', 'de']].map((l) => regionalLists(l).map((x) => x.lang).join())''')
+                  == ['de,cs', '', 'no', 'ru,uk,pl'])
+
             # ---------- YouTube: the answers of the server ----------
             answer = '[{"playerResponse":{"playerAds":[1],"videoDetails":{"videoId":"abc-_1"},"adPlacements" : [{"a":1}],"adSlots":[],"title":"\\"adSlots\\" ї😀","playerConfig":{"audioConfig":{"muteOnStart":true}}}},{"watchNextResponse":{"adBreakHeartbeatParams":"q"}}]'
             page.route('https://www.youtube.com/**', lambda r: r.fulfill(body=answer, content_type='application/json') if '/youtubei/' in r.request.url or '/other' in r.request.url
@@ -270,6 +287,7 @@ def main():
                 run('updateOnce()')
                 after = run(state)
                 same = [a == b for a, b in zip(before[0], after[0])]
+                check('regional lists are turned on for the languages of the browser', [x['name'] for x in run("chrome.storage.local.get('subs').then((s) => s.subs)")][:1] == ['EasyList Germany'])
                 check('lists without changes are not converted again', sum(same) >= 2 and after[2] > before[2] and (not all(same) or before[1] == after[1]), same)
 
             # ---------- Actions for single sites, each run as on its page ----------

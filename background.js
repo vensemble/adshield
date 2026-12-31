@@ -824,17 +824,9 @@ async function fingerprint(texts) {
   }
   return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
-// Ads of local networks are only known to the regional lists. Those for the languages of the browser are turned on once:
-// a list that the user turns off or removes later stays off.
-async function addRegional() {
-  const { subs = [], regional } = await chrome.storage.local.get(['subs', 'regional']);
-  if (regional) return;
-  const missing = regionalLists(navigator.languages).filter((l) => !subs.some((s) => s.url === l.url));
-  await chrome.storage.local.set({ regional: true, subs: [...subs, ...missing.map(({ url, name }) => ({ url, name, on: true }))] });
-}
+const KEEP_WITHOUT = 14 * 24 * 3600e3; // so long the rules in use are kept when one of their lists is gone
 
 async function updateLists() {
-  await serial(addRegional);
   // Each group updates on its own: one unavailable server does not hold back the others.
   const { subs = [] } = await chrome.storage.local.get('subs');
   const [base, freshSubs] = await Promise.all([
@@ -850,12 +842,17 @@ async function updateLists() {
     try {
       if (base[i].status === 'rejected') throw base[i].reason;
       // The annoyances list repeats the whole cookie list, which has a switch of its own.
+      const missing = missingLists(g, base[i].value);
+      if (missing.length && before[g]?.rules && !before[g].missing && Date.now() - before[g].updated < KEEP_WITHOUT) {
+        throw new Error(`${missing.join(', ')}: HTTP 404`);
+      }
+      const lost = missing.length ? { missing, error: `${missing.join(', ')}: HTTP 404` } : { missing: undefined, error: undefined };
       const texts = base[i].value, skip = g === 'annoyances' ? base[BASE.indexOf('cookies')].value ?? [] : [];
       // Nothing new in these lists: the rules in use stay as they are, and the browser does not have to read them again.
       const print = await fingerprint([...texts, ...skip]);
       const old = before[g];
       if (old?.print === print && old.from === sourceOf(g) && core?.layout === LAYOUT) {
-        status[g] = { ...old, updated: Date.now(), error: undefined };
+        status[g] = { ...old, updated: Date.now(), ...lost };
         continue;
       }
       if (g !== 'cookies') base[i] = null; // these texts are large and no longer needed
@@ -864,7 +861,7 @@ async function updateLists() {
       const now = Date.now();
       fresh[g] = cosmetic;
       sources['rules_' + g] = packRules(rules);
-      status[g] = { updated: now, changed: now, print, rules: rules.length, from: sourceOf(g) };
+      status[g] = { updated: now, changed: now, print, rules: rules.length, from: sourceOf(g), ...lost };
     } catch (e) {
       errors.push(e);
       status[g] = { ...before[g], error: e.message }; // the lists downloaded earlier stay in use

@@ -24,7 +24,7 @@ from playwright.sync_api import sync_playwright
 from report import DARK, GREEN, GREY, RED, badge, details, header, pie, publish
 
 ROOT = Path(__file__).resolve().parent.parent
-LIST_HOSTS = {'easylist.to', 'secure.fanboy.co.nz', 'raw.githubusercontent.com'}
+LIST_HOSTS = {'easylist.to', 'secure.fanboy.co.nz', 'raw.githubusercontent.com', 'gitlab.com', 'codeberg.org'}
 SITE = 'private-site-4711.example'
 SECRET = 'my-secret-text-4711'
 PAGE = f"""<!doctype html><title>{SECRET}</title><body>

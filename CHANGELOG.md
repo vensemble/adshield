@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.11.0
+
+Two large lists that AdShield had lost are back, and lists are only turned on by you.
+
+### Fixes
+- **The HaGeZi lists work again.** Their repository on GitHub was removed, and AdShield went on without them and without a word: about 136,000 ad and tracking servers and 74,000 domains of pop-up ads were missing. They now come from the official mirrors of the project on GitLab and Codeberg
+- **A list that disappears is no longer dropped in silence.** AdShield tries its second address, keeps the rules in use for two weeks and names the missing list in the settings
+
+### Your choice of lists
+- **No regional list turns on by itself any more**, whatever the languages of the browser. Lists that are on now stay on, because AdShield cannot know whether you chose them. One click in the settings turns them off
+
+### More ads are blocked
+- Usual names of ad boxes, such as `ad-banner`, `ad-container` and `advertisement`, are hidden on every site. The public lists do this only on some sites
+- Banners and frames that a site keeps in its own ad folders
+- Two services that check for robots are never blocked, so that no site locks you out
+
 ## 3.10.1
 
 Small optimizations, the same protection.

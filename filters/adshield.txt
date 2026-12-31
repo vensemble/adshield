@@ -41,6 +41,23 @@
 ##.interstitial-ad
 ##.interstitial-ads
 
+! ---------- Usual names of ad boxes. The public lists hide them only on some sites. Names that are only traps for ad blockers are left out ----------
+##.ad-banner
+##.ad-container
+##.ad-placement
+##.ad-placeholder
+##.ad-box
+##.adbox
+##.banner-ad
+##.banner_ad
+##.advertisement
+##.adsbygoogle
+##.sponsored-content
+
+! ---------- Ads that a site keeps in folders of its own. Scripts are not touched: pages often use them to look for ad blockers ----------
+/ads/banner/$image,media,object,subdocument,xmlhttprequest
+/adframe.$subdocument
+
 ! ---------- Fake buttons and pop-up bait ----------
 ##.deceptive-ad
 ##.fake-download-button
@@ -135,6 +152,10 @@ lemonde.fr##.ds-area--pub
 ||grs.hicloud.com^$third-party
 ||analytics.s3.amazonaws.com^$third-party
 ||analyticsengine.s3.amazonaws.com^$third-party
+
+! ---------- Checks for robots, not ads: without them a site may lock its visitors out ----------
+@@||perfdrive.com^
+@@||perimeterx.com^
 
 ! ---------- Leftover boxes of an ad network ----------
 ##[id^="yandex_rtb_"]

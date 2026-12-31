@@ -5,7 +5,9 @@
 
 // Groups match the switches in the menu.
 const UBO = 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/';
-const HAGEZI = 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/';
+// The repository on GitHub is gone. These are the official mirrors named by the project; the second is asked when the first fails.
+const HAGEZI = 'https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/';
+const MIRRORS = { [HAGEZI]: ['https://codeberg.org/hagezi/mirror2/raw/branch/main/dns-blocklists/adblock/'] };
 const POPUP_LIST = HAGEZI + 'popupads.txt';
 const LIST_URLS = {
   ads: [
@@ -19,7 +21,7 @@ const LIST_URLS = {
   annoyances: ['https://secure.fanboy.co.nz/fanboy-annoyance.txt', UBO + 'annoyances-others.txt'],
 };
 
-// Optional regional lists offered in the dashboard.
+// Optional regional lists offered in the dashboard. They are only ever turned on by the user.
 const ABP = 'https://easylist-downloads.adblockplus.org/';
 const GITHUB = 'https://raw.githubusercontent.com/';
 const CATALOG = [
@@ -34,12 +36,12 @@ const CATALOG = [
   { lang: 'ja', name: 'AdGuard Japanese', url: 'https://filters.adtidy.org/extension/chromium/filters/7.txt' },
   { lang: 'tr', name: 'AdGuard Turkish', url: 'https://filters.adtidy.org/extension/chromium/filters/13.txt' },
   { lang: 'uk', name: 'Ukrainian Ad Filter', url: GITHUB + 'ukrainianfilters/lists/main/ads/ads.txt' },
-  { lang: 'ru', also: ['be'], name: 'AdGuard Russian', url: 'https://filters.adtidy.org/extension/chromium/filters/1.txt' },
-  { lang: 'cs', also: ['sk'], name: 'EasyList Czech and Slovak', url: GITHUB + 'tomasko126/easylistczechandslovak/master/filters.txt' },
+  { lang: 'ru', name: 'AdGuard Russian', url: 'https://filters.adtidy.org/extension/chromium/filters/1.txt' },
+  { lang: 'cs', name: 'EasyList Czech and Slovak', url: GITHUB + 'tomasko126/easylistczechandslovak/master/filters.txt' },
   { lang: 'hu', name: 'hufilter', url: GITHUB + 'hufilter/hufilter/gh-pages/hufilter-ublock.txt' },
   { lang: 'ro', name: 'ROad-Block Light', url: GITHUB + 'tcptomato/ROad-Block/master/road-block-filters-light.txt' },
   { lang: 'lt', name: 'EasyList Lithuania', url: GITHUB + 'EasyList-Lithuania/easylist_lithuania/master/easylistlithuania.txt' },
-  { lang: 'no', also: ['nb', 'nn', 'da', 'sv', 'is'], name: 'Dandelion Sprout Nordic', url: GITHUB + 'DandelionSprout/adfilt/master/NorwegianList.txt' }, // also Danish, Icelandic and others
+  { lang: 'no', name: 'Dandelion Sprout Nordic', url: GITHUB + 'DandelionSprout/adfilt/master/NorwegianList.txt' }, // also Danish, Icelandic and others
   { lang: 'el', name: 'Greek AdBlock Filter', url: 'https://www.void.gr/kargig/void-gr-filters.txt' },
   { lang: 'ar', name: 'Liste AR', url: ABP + 'Liste_AR.txt' },
   { lang: 'he', name: 'EasyList Hebrew', url: GITHUB + 'easylist/EasyListHebrew/master/EasyListHebrew.txt' },
@@ -47,17 +49,6 @@ const CATALOG = [
   { lang: 'vi', name: 'ABPVN', url: GITHUB + 'abpvn/abpvn/master/filter/abpvn.txt' },
   { lang: 'ko', name: 'List-KR', url: 'https://cdn.jsdelivr.net/npm/@list-kr/filterslists@latest/dist/filterslist-uBlockOrigin-classic.txt' },
 ];
-
-// The lists for the languages of the browser, at most three, so that there is room for the rules of all lists.
-function regionalLists(languages) {
-  const found = new Set();
-  for (const l of languages) {
-    const code = l.toLowerCase().split('-')[0];
-    const list = CATALOG.find((x) => x.lang === code || x.also?.includes(code));
-    if (list) found.add(list);
-  }
-  return [...found].slice(0, 3);
-}
 
 const TYPES = {
   script: 'script', image: 'image', stylesheet: 'stylesheet', xmlhttprequest: 'xmlhttprequest',
@@ -685,8 +676,24 @@ async function dropBadRegex(rules) {
 const MAX_LIST_SIZE = 15e6;
 
 // The first list of a group is required. Smaller lists are split and renamed by their authors
-// from time to time: a missing one is skipped, so that it cannot hold back the others for good.
+// from time to time: a missing one gives an empty text, and updateLists() decides what to do without it.
 const downloadGroup = (group) => Promise.all(LIST_URLS[group].map((url, i) => downloadList(url, true, i > 0)));
+const missingLists = (group, texts) => LIST_URLS[group].filter((url, i) => !texts[i]).map((url) => url.split('/').pop());
+
+// The same list from its other addresses, if there are any. The last failure counts.
+async function fetchFromMirrors(url, optional) {
+  const from = Object.keys(MIRRORS).find((start) => url.startsWith(start));
+  const addresses = [url, ...(from ? MIRRORS[from].map((start) => start + url.slice(from.length)) : [])];
+  let failure;
+  for (const address of addresses) {
+    try {
+      const text = await fetchText(address, optional);
+      if (text) return text;
+    } catch (e) { failure = e; }
+  }
+  if (failure) throw failure;
+  return '';
+}
 
 async function fetchText(url, optional) {
   const r = await fetch(url, { cache: 'no-cache', credentials: 'omit' });
@@ -701,7 +708,7 @@ async function fetchText(url, optional) {
 // Core lists are also protected from truncated files and provider stub pages.
 async function downloadList(url, core = true, optional = false) {
   if (!url.includes(':')) return (await fetch(chrome.runtime.getURL(url))).text();
-  const main = await fetchText(url, optional);
+  const main = await fetchFromMirrors(url, optional);
   if (!main && optional) return '';
   if (core && (!/^[[!]/.test(main) || main.length < (optional ? 10000 : 300000))) throw new Error(`${new URL(url).hostname}: unexpected content`);
   const text = await withParts(main, url, core);

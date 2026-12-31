@@ -59,6 +59,7 @@ class Site(BaseHTTPRequestHandler):
 <div id="logo" class="zq-adunit-top"><svg width="90" height="90"></svg></div><div id="header" class="zq-header"></div>
 <section style="display:grid;grid-template-columns:300px 300px"><div id="cell" class="zq-adunit-top"></div><div id="next">next</div></section>''',
             '/labels': '''<!doctype html><meta charset="utf-8"><title>x</title><body><style>.tile{width:300px;height:140px}.g{width:300px;height:250px}</style><nav><a href="/ads">Реклама</a></nav><main><h1>News</h1><div><div class="tile" id="normal"><a href="/normal"><h3>A headline about normal that is long enough</h3><p style="height:60px">Text</p></a></div><div class="tile" id="native"><a href="/native"><h3>A headline about native that is long enough</h3><p style="height:60px">Text</p></a><span>Sponsored by Verizon</span></div><div class="tile" id="deep"><a href="/deep"><h3>A headline about deep that is long enough</h3><p style="height:60px">Text</p></a><div><i>Anzeige</i></div></div><div class="tile" id="decoy"><a href="/decoy"><h3>A headline about decoy that is long enough</h3><p style="height:60px">Text</p></a><span style="display:none">Sponsored</span></div><div class="tile" id="initials"><a href="/initials"><h3>A headline about initials that is long enough</h3><p style="height:60px">Text</p></a><span>AD</span></div><div class="tile" id="topic"><a href="/topic"><h3>A headline about topic that is long enough</h3><p style="height:60px">Text</p></a><a href="/t">Реклама</a></div><div class="tile" id="talk"><a href="/talk"><h3>A headline about talk that is long enough</h3><p style="height:60px">Text</p></a><span>Sponsored content is a problem, says an expert</span></div></div><section class="g" id="blank"><div>PUBBLICITÀ</div></section><table><tr id="row"><td><a href="/1">A row of a table with some text</a></td><td><span>Promoted</span></td></tr></table></main><footer id="foot"><div class="g"><span>Реклама</span></div></footer>''',
+            '/names': '<!doctype html><title>x</title>' + ''.join(f'<div class="{n}" id="{n}">box</div>' for n in ['ad-banner', 'ad-container', 'ad-placement', 'ad-box', 'adbox', 'banner-ad', 'banner_ad', 'advertisement', 'adsbygoogle', 'sponsored-content']) + '<div class="adsbox textads" id="trap-only">x</div><div id="text">text</div>',
             '/trap': HTML + '<a id="trap" href="http://trap.example/" style="position:fixed;inset:0;opacity:0"></a>',
         }.get(self.path.split('?')[0], HTML).replace('ADTAB', Site.ad_tab).encode()
         self.send_response(200)
@@ -74,7 +75,7 @@ class Site(BaseHTTPRequestHandler):
 def start(p, profile, rules):
     # Now and then the worker starts before Playwright is listening and is never reported: then once more.
     for attempt in range(4):
-        context = p.chromium.launch_persistent_context(f'{profile}/{attempt}', channel='chromium', headless=True, viewport={'width': 1200, 'height': 800}, args=['--accept-lang=en-US' + (',de' if 'engine' in PARTS else ''),
+        context = p.chromium.launch_persistent_context(f'{profile}/{attempt}', channel='chromium', headless=True, viewport={'width': 1200, 'height': 800}, args=['--accept-lang=en-US' + (',de,ru' if 'engine' in PARTS else ''),
             f'--disable-extensions-except={ROOT}', f'--load-extension={ROOT}', f"--host-resolver-rules={','.join(rules)}"])
         for _ in range(50):
             if context.service_workers:
@@ -244,8 +245,9 @@ def main():
             page.evaluate("document.querySelector('#native span').textContent = 'By our editors'; document.querySelector('main').append(document.createElement('p'))")
             wait(4000)
             check('a card that is used again for something else comes back', 'native' in shown_ids())
-            check('regional lists by language', run('''() => [['de-DE', 'en-US', 'sk'], ['en-US'], ['nb-NO', 'da'], ['ru', 'uk', 'pl', 'de']].map((l) => regionalLists(l).map((x) => x.lang).join())''')
-                  == ['de,cs', '', 'no', 'ru,uk,pl'])
+            page.goto('http://names.example/names')
+            wait(1200)
+            check('usual names of ad boxes are hidden, traps for ad blockers are not', shown_ids() == ['trap-only', 'text'], shown_ids())
 
             # ---------- YouTube: the answers of the server ----------
             answer = '[{"playerResponse":{"playerAds":[1],"videoDetails":{"videoId":"abc-_1"},"adPlacements" : [{"a":1}],"adSlots":[],"title":"\\"adSlots\\" ї😀","playerConfig":{"audioConfig":{"muteOnStart":true}}}},{"watchNextResponse":{"adBreakHeartbeatParams":"q"}}]'
@@ -287,7 +289,27 @@ def main():
                 run('updateOnce()')
                 after = run(state)
                 same = [a == b for a, b in zip(before[0], after[0])]
-                check('regional lists are turned on for the languages of the browser', [x['name'] for x in run("chrome.storage.local.get('subs').then((s) => s.subs)")][:1] == ['EasyList Germany'])
+                # This browser asks for German and Russian pages: AdShield must not choose lists because of that.
+                check('no list is turned on without the user', run("chrome.storage.local.get('subs').then((s) => s.subs ?? [])") == [])
+                run("setSub({ ...CATALOG.find((c) => c.lang === 'id'), on: true })")
+                chosen = run("chrome.storage.local.get('subs').then((s) => s.subs.map((x) => [x.url, x.on]))")
+                run('updateOnce()')
+                check('an update does not change the choice of lists', run("chrome.storage.local.get('subs').then((s) => s.subs.map((x) => [x.url, x.on]))") == chosen and len(chosen) == 1, chosen)
+                run("setSub({ url: CATALOG.find((c) => c.lang === 'id').url, remove: true })")
+
+                # ---------- A list that is gone from its address ----------
+                check('every built-in list is found', run("Promise.all(BASE.map(async (g) => missingLists(g, await downloadGroup(g)))).then((x) => x.flat())") == [])
+                lose = '''async ([dead, then]) => { const old = self.fetch; self.fetch = (u, o) => (dead.some((d) => String(u).includes(d)) ? Promise.resolve(new Response('', { status: 404 })) : old(u, o));
+                  try { return await (then === 'size' ? downloadList(LIST_URLS.privacy[1], true, true).then((t) => t.length) : updateLists().then(() => chrome.storage.local.get('lists')).then((s) => [s.lists.privacy.rules, s.lists.privacy.error, s.lists.ads.error])); } finally { self.fetch = old; } }'''
+                check('a list is taken from the second address when the first fails', run(lose, [['gitlab.com'], 'size']) > 1e6)
+                full = run("chrome.storage.local.get('lists').then((s) => s.lists.privacy.rules)")
+                rules_now, privacy_error, ads_error = run(lose, [['pro.plus.mini'], 'update'])
+                check('a list that disappears is reported and its rules stay', rules_now == full and 'pro.plus.mini.txt' in (privacy_error or '') and not ads_error, [rules_now, full, privacy_error, ads_error])
+                run("chrome.storage.local.get('lists').then((s) => { s.lists.privacy.updated -= 15 * 864e5; return chrome.storage.local.set({ lists: s.lists }); })")
+                rules_now, privacy_error, _ = run(lose, [['pro.plus.mini'], 'update'])
+                check('after two weeks the other lists are updated without it, and it is still reported', rules_now != full and 'pro.plus.mini.txt' in (privacy_error or ''), [rules_now, privacy_error])
+                run('updateOnce()')
+                check('a list that is back is used again', run("chrome.storage.local.get('lists').then((s) => [s.lists.privacy.rules, s.lists.privacy.error ?? null])") == [full, None])
                 run('updateOnce()')
                 again = "(async () => { let n = 0; const old = compileCustom; self.compileCustom = (g) => { n++; return old(g); }; try { await updateOnce(); } finally { self.compileCustom = old; } return n; })()"
                 kept = run(again)

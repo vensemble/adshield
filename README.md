@@ -83,7 +83,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 📱 **No Shorts** | Optional switch that removes Shorts from YouTube |
 | 🎮 **No Playables** | Optional switch that removes games from YouTube |
 | ⏸️ **Pause** | Turns protection off for 30 minutes and back on by itself |
-| 🌍 **Regional lists** | Lists for 23 languages. Those for the languages of your browser are turned on automatically, the others with one click: from German, French and Spanish to Ukrainian, Czech, Nordic, Arabic, Hebrew, Indonesian and Korean |
+| 🌍 **Regional lists** | Lists for 23 languages. None is on until you choose it, with one click: from German, French and Spanish to Ukrainian, Czech, Nordic, Arabic, Hebrew, Indonesian and Korean |
 | 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL. Lines that will not work are pointed out |
 | 📊 **Statistics** | See what was blocked today and over the last 14 days |
 | 💾 **Backup** | Export and import all settings as one file |
@@ -366,7 +366,7 @@ flowchart LR
 | [EasyList, EasyPrivacy](https://easylist.to) | Ads and trackers | [GPL-3.0 / CC BY-SA 3.0](https://easylist.to/pages/licence.html) |
 | [uBlock Origin filters](https://github.com/uBlockOrigin/uAssets) | Ads, trackers, scam sites, fixes for single sites and, from the [extension itself](https://github.com/gorhill/uBlock), neutral stand-ins for ad scripts | [GPL-3.0](https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE) |
 | [Fanboy Cookie List, Fanboy Annoyances](https://easylist.to) | Cookie banners and annoyances | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
-| [HaGeZi Multi Pro++ mini, Pop-Up Ads](https://github.com/hagezi/dns-blocklists) | Trackers and pop-up tabs | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) |
+| [HaGeZi Multi Pro++ mini, Pop-Up Ads](https://gitlab.com/hagezi/mirror) | Trackers and pop-up tabs | [GPL-3.0](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE) |
 | [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions) by pixeltris and contributors, and its active fork by [ryanbr](https://github.com/ryanbr/TwitchAdSolutions) | Twitch: the method of spare sessions, the kinds of players and signed-out requests. The code in [`twitch.js`](twitch.js) is our own | [MIT](https://github.com/pixeltris/TwitchAdSolutions/blob/master/LICENSE), Copyright (c) 2020-present TwitchAdSolutions Contributors |
 | [AdShield list](filters/adshield.txt) | Our own small additions | GPL-3.0 |
 

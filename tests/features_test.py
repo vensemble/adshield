@@ -502,7 +502,7 @@ def main():
               ])));
             }; }""")
             # A silent sound of 40 seconds stands in for the video.
-            context.route('https://www.youtube.com/**', lambda r: r.fulfill(content_type='text/html', body="""<!doctype html><title>x</title><body><div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px" onclick="window.clicks = (window.clicks ?? 0) + 1"><video muted style="width:640px;height:360px"></video></div>
+            context.route('https://www.youtube.com/**', lambda r: r.fulfill(content_type='text/html', body="""<!doctype html><title>x</title><body><div id="movie_player" class="html5-video-player" style="position:relative;width:640px;height:360px" onclick="window.clicks = (window.clicks ?? 0) + 1"><video muted style="width:640px;height:360px"></video><div class="ytp-time-contents"><span class="ytp-time-current">0:00</span> / <span class="ytp-time-duration">0:40</span></div></div>
               <script>const b = new Uint8Array(44 + 320000).fill(128), d = new DataView(b.buffer); [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']].forEach(([i, t]) => [...t].forEach((c, k) => { b[i + k] = c.charCodeAt(0); }));
               d.setUint32(4, 320036, true); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); d.setUint32(40, 320000, true);
               const v = document.querySelector('video'); v.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); v.play();</script>"""))
@@ -548,12 +548,22 @@ def main():
             tube.goto('https://www.youtube.com/watch?v=sponsored_1')
             tube.wait_for_timeout(4200)
             check('a sponsored part is skipped by itself', at() >= 14 and label() == 'Sponsor skipped · Undo', [at(), label()])
+            to(5)
+            check('it is skipped every time, also after going back', at() >= 14 and label() == 'Sponsor skipped · Undo', [at(), label()])
+            check('the length is shown without the parts', tube.evaluate("document.querySelector('.ytp-time-duration').textContent") == '0:26')
+            to(16)
+            to(12)
+            check('a step back from behind a part goes on in front of it', at() < 3, at())
+            to(15)
+            to(39)
+            to(5)
             tube.click('.adshield-skip')
             tube.wait_for_timeout(700)
             check('"undo" goes back and it is not skipped again', 3 <= at() < 6 and label() == 'Skip sponsor', [at(), label()])
             set_(groups={'sponsors': False, 'sponsorsAuto': False})
             tube.wait_for_timeout(800)
             check('the switch works in open tabs', label() == '', label())
+            check('the player shows its own length again', tube.evaluate("document.querySelector('.ytp-time-duration').textContent") == '0:40')
             set_(groups={'sponsors': True}, site='youtube.com', siteAllowed=True)
             count = run('asked.length')
             tube.reload()

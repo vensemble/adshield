@@ -82,7 +82,7 @@ AdShield will stay free and keep watch over your safety on the web. **Thank you 
 | 💪 **Strict mode** | Also blocks social widgets, marketing tools and crypto miners |
 | 📱 **No Shorts** | Optional switch that removes Shorts from YouTube |
 | 🎮 **No Playables** | Optional switch that removes games from YouTube |
-| ⏭️ **Skip sponsors** | Optional button that jumps over advertising by the creator inside a YouTube video, or skips it by itself. The times come from the community of [SponsorBlock](https://sponsor.ajay.app), so new and small videos may have none |
+| ⏭️ **Skip sponsors** | Optional button that jumps over advertising by the creator inside a YouTube video, or skips it by itself, every time, and shows the length of the video without it. The times come from the community of [SponsorBlock](https://sponsor.ajay.app), so new and small videos may have none |
 | ⏸️ **Pause** | Turns protection off for 30 minutes and back on by itself |
 | 🌍 **Regional lists** | Lists for 23 languages. None is on until you choose it, with one click: from German, French and Spanish to Ukrainian, Czech, Nordic, Arabic, Hebrew, Indonesian and Korean |
 | 📝 **Your own filters** | Adblock syntax, `hosts` lines and any list by URL. Lines that will not work are pointed out |

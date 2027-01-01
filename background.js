@@ -669,7 +669,8 @@ async function sponsoredParts(id) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id)));
   const start = [...bytes.subarray(0, 2)].map((b) => b.toString(16).padStart(2, '0')).join('');
   const r = await fetch(SPONSORS + start, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000) });
-  if (!r.ok) return []; // 404: nothing is known about any of these videos
+  if (r.status === 404) return []; // nothing is known about any of these videos
+  if (!r.ok) throw new Error(`SponsorBlock: ${r.status}`);
   const videos = await r.json();
   const found = (Array.isArray(videos) ? videos : []).find((v) => v?.videoID === id)?.segments ?? [];
   return joinParts(found
@@ -1130,7 +1131,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (msg.type === 'sponsors') {
-    sponsors(sender, String(msg.video)).then(reply, () => reply(null)); // without an answer the video just plays
+    sponsors(sender, String(msg.video)).then(reply, () => reply({ failed: true })); // asked again a few times, the video just plays
     return true;
   }
   if (msg.type === 'press') {

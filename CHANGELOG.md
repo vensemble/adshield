@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.13.0
+
+Sponsored parts of YouTube videos are skipped every time, with "Skip sponsors automatically" turned on.
+
+- **Every time, without a click.** A part was skipped by itself only once: after going back, or when the player returned to its old place while loading, there was only the button. Now it is always skipped. "Undo" still plays it once, in case it is marked wrongly
+- **A step back from behind a part goes on in front of it,** as if the part were not there
+- **Times without sponsors.** The player on the desktop site shows the length, the current time and the time under the pointer without these parts. The progress bar itself and times in comments and chapters stay as YouTube has them
+- If the SponsorBlock database does not answer, it is asked again up to three times
+
 ## 3.12.3
 
 Hidden sponsored products no longer leave empty places in shops.

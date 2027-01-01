@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.12.3
+
+Hidden sponsored products no longer leave empty places in shops.
+
+- **No empty cells.** Some shops, such as Rozetka, put every product into a cell of its own. AdShield hid only the product marked as an ad, and the cell stayed. Now the cell is hidden with it, and the next products move up
+- **Sponsored products with many links are hidden too:** to other colours, sellers and reviews. They need a visible mark, a price and a place in a list of similar products. On the page of Rozetka used for the test, 14 of 14 marked products are hidden instead of 7
+- A card that is alone in its list can still leave an empty place
+
 ## 3.12.2
 
 The YouTube message about ad blockers no longer flashes before a video.

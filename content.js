@@ -110,14 +110,29 @@
     return !AD_LABEL.test(text.replace(/\s+/g, ' '));
   }
   // The card that a label belongs to: one of several in a list, with a link and a text of its own.
-  // Whole pages, menus, forms, tables and anything with more than a few links are never taken.
-  const isOneOfMany = (box) => {
-    if (box.localName === 'li' || box.localName === 'article') return true;
+  // Whole pages, menus, forms, tables and anything with more than a few links, except products, are never taken.
+  function countAlike(box) {
     const kind = box.localName + (box.classList[0] ?? '');
     let n = 0;
     for (const el of box.parentElement.children) if (el.localName + (el.classList[0] ?? '') === kind && el.childElementCount) n++;
-    return n > 2;
-  };
+    return n;
+  }
+  const isOneOfMany = (box) => box.localName === 'li' || box.localName === 'article' || countAlike(box) > 2;
+  const isBlank = (el) => (!el.offsetWidth && !el.offsetHeight) || (!el.querySelector(CONTENT) && !el.matches(CONTENT) && !el.innerText?.trim());
+  // Shops often put a card into a cell of its own, which would stay as a gap: the outermost box of a list that has nothing
+  // but this card in it. A box that is alone is not taken, because other cards may still arrive in it.
+  function placeOf(card) {
+    let place = card;
+    for (let box = card, i = 0; i < 6; i++) {
+      const parent = box.parentElement;
+      if (!parent || parent === document.body || parent.localName === 'main' || parent.childElementCount > 8) break;
+      if (Array.prototype.some.call(parent.children, (el) => el !== box && !isBlank(el))) break;
+      box = parent;
+      if (box.parentElement && countAlike(box) > 2) place = box;
+    }
+    return place;
+  }
+  const PRICE = /\d\s?(?:₴|грн|€|\$|£|₽|руб|zł|Kč|kr\b|lei\b|Ft\b|₺|TL\b|лв|円|₩)|[€$£¥₩₺]\s?\d/i;
   function cardOf(label) {
     if (label.closest('nav, footer, header:not(article header, li header), form, table, dialog, button, label, select, [role="menu"], [role="dialog"], [role="tablist"], [contenteditable]')) return;
     const link = label.closest('a');
@@ -126,9 +141,13 @@
       if (box.offsetHeight > 900) return;
       const links = new Set(Array.from(box.querySelectorAll('a[href]'), (a) => a.href));
       if (box.localName === 'a' && box.href) links.add(box.href);
-      if (links.size > 4 || box.querySelector('h1, input:not([type=hidden]):not([type=checkbox]), textarea')) return;
+      if (links.size > 12 || box.querySelector('h1, input:not([type=hidden]):not([type=checkbox]), textarea')) return;
       if (!links.size || box.offsetHeight < 60 || box.offsetWidth < 120) continue;
-      if (box.textContent.trim().length > label.textContent.trim().length + 15 && isOneOfMany(box)) return box;
+      if (box.textContent.trim().length > label.textContent.trim().length + 15 && isOneOfMany(box)) {
+        const place = placeOf(box);
+        // More links only in a product of a long list: to its colours, sellers and reviews.
+        return links.size <= 4 || (PRICE.test(box.textContent) && countAlike(place) > 5) ? place : undefined;
+      }
     }
   }
   function close(box, property, label) {

@@ -36,6 +36,17 @@ document.getElementById('two').onclick = () => { open('http://first.example/'); 
 document.getElementById('ad-tab').onclick = () => open('http://ADTAB/');
 window.load = (url) => fetch(url, { mode: 'no-cors' }).catch(() => {});
 </script></body>"""
+def product(name, links=1, label='', price='999 ₴'):
+    """A product in a cell of its own, as in many shops: the cell keeps its place when only the product is hidden."""
+    more = ''.join(f'<a href="/{name}/{i}">{i}</a> ' for i in range(1, links))
+    return (f'<div class="cell" id="{name}"><span hidden>12345</span><div class="frame"><article><a href="/{name}"><h3>A product with the name {name}</h3></a>'
+            f'<p>{price}</p>{more}<div><span>{label}</span></div></article></div></div>')
+
+
+SHOP = ('<!doctype html><meta charset="utf-8"><title>x</title><body><style>.grid{display:grid;grid-template-columns:repeat(4,200px);grid-auto-rows:200px}.cell{position:relative}.frame{position:absolute;inset:0}</style>'
+        '<main><h1>Shop</h1><div class="grid">' + product('few', 1, 'Реклама') + product('many', 7, 'Реклама') + product('free', 7, 'Реклама', 'no price')
+        + ''.join(product(f'plain{i}', i) for i in (1, 2, 7, 8)) + product('word', 1, 'Реклама і маркетинг')
+        + '</div><section id="alone">' + product('single', 1, 'Реклама').replace('class="cell"', 'class="cell" style="height:200px"') + '</section></main>')
 results = []
 
 
@@ -60,6 +71,7 @@ class Site(BaseHTTPRequestHandler):
 <div id="logo" class="zq-adunit-top"><svg width="90" height="90"></svg></div><div id="header" class="zq-header"></div>
 <section style="display:grid;grid-template-columns:300px 300px"><div id="cell" class="zq-adunit-top"></div><div id="next">next</div></section>''',
             '/labels': '''<!doctype html><meta charset="utf-8"><title>x</title><body><style>.tile{width:300px;height:140px}.g{width:300px;height:250px}</style><nav><a href="/ads">Реклама</a></nav><main><h1>News</h1><div><div class="tile" id="normal"><a href="/normal"><h3>A headline about normal that is long enough</h3><p style="height:60px">Text</p></a></div><div class="tile" id="native"><a href="/native"><h3>A headline about native that is long enough</h3><p style="height:60px">Text</p></a><span>Sponsored by Verizon</span></div><div class="tile" id="deep"><a href="/deep"><h3>A headline about deep that is long enough</h3><p style="height:60px">Text</p></a><div><i>Anzeige</i></div></div><div class="tile" id="decoy"><a href="/decoy"><h3>A headline about decoy that is long enough</h3><p style="height:60px">Text</p></a><span style="display:none">Sponsored</span></div><div class="tile" id="initials"><a href="/initials"><h3>A headline about initials that is long enough</h3><p style="height:60px">Text</p></a><span>AD</span></div><div class="tile" id="topic"><a href="/topic"><h3>A headline about topic that is long enough</h3><p style="height:60px">Text</p></a><a href="/t">Реклама</a></div><div class="tile" id="talk"><a href="/talk"><h3>A headline about talk that is long enough</h3><p style="height:60px">Text</p></a><span>Sponsored content is a problem, says an expert</span></div></div><section class="g" id="blank"><div>PUBBLICITÀ</div></section><table><tr id="row"><td><a href="/1">A row of a table with some text</a></td><td><span>Promoted</span></td></tr></table></main><footer id="foot"><div class="g"><span>Реклама</span></div></footer>''',
+            '/shop': SHOP,
             '/names': '<!doctype html><title>x</title>' + ''.join(f'<div class="{n}" id="{n}">box</div>' for n in ['ad-banner', 'ad-container', 'ad-placement', 'ad-box', 'adbox', 'banner-ad', 'banner_ad', 'advertisement', 'adsbygoogle', 'sponsored-content']) + '<div class="adsbox textads" id="trap-only">x</div><div id="text">text</div>',
             '/trap': HTML + '<a id="trap" href="http://trap.example/" style="position:fixed;inset:0;opacity:0"></a>',
         }.get(self.path.split('?')[0], HTML).replace('ADTAB', Site.ad_tab).encode()
@@ -246,6 +258,11 @@ def main():
             page.evaluate("document.querySelector('#native span').textContent = 'By our editors'; document.querySelector('main').append(document.createElement('p'))")
             wait(4000)
             check('a card that is used again for something else comes back', 'native' in shown_ids())
+            page.goto('http://shop.example/shop')
+            wait(1500)
+            got = shown_ids()
+            check('a product marked as an ad is hidden with its cell, also one with many links', not {'few', 'many'} & set(got), got)
+            check('other products and a list with a single card stay', {'free', 'plain1', 'plain2', 'plain7', 'plain8', 'word', 'alone'} <= set(got), got)
             page.goto('http://names.example/names')
             wait(1200)
             check('usual names of ad boxes are hidden, traps for ad blockers are not', shown_ids() == ['trap-only', 'text'], shown_ids())

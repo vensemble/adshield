@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.12.1
+
+Videos that YouTube replaces with its message about ad blockers.
+
+- **The message in the place of a video.** AdShield closed it only as a window. Now the video is also requested again, in up to four ways, when the message stands in the player itself
+- **The message no longer covers a video that is ready.** YouTube leaves it there even when the video can play. It is now hidden, also in theater mode, and a video that was paused behind it goes on
+- If YouTube refuses all four ways, the message stays. Shorts and embedded videos are not covered yet
+
 ## 3.12.0
 
 A button that skips advertising by the creators themselves.

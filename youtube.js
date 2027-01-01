@@ -5,8 +5,9 @@
 // 2. ads that come anyway are removed from the answer. YouTube then holds the video back for a while;
 // 3. the rules from uBlock Origin (scriptlets/3.js) notice that and ask again in other ways;
 // 4. an ad that still starts is muted and skipped;
-// 5. the "Ad blockers are not allowed" window is closed, should YouTube still open it.
-// YouTube opens that window only after its page has found an ad blocker. To find one, the page reads answers with
+// 5. the "Ad blockers are not allowed" window is closed, should YouTube still open it. If the message stands in the place
+//    of the video, the video is requested again in other ways.
+// YouTube shows that message only after its page has found an ad blocker. To find one, the page reads answers with
 // invented ads and looks whether the ads are gone. So only real answers of the server are changed here, never what
 // the page reads with JSON.parse or response.json() on its own.
 // The window itself must not be cut out of the answer: the answer is signed, and the video would show an error instead.
@@ -35,9 +36,15 @@
     const video = request.watchNextRequest ? request.playerRequest : request.attestationRequest && request.playbackContext ? request : null;
     if (!isObject(video) || video.params?.startsWith('YAHI')) return; // YAHI: a preview under the mouse
     if (/channel|oaeb|eafg/.test(client.userAgent) || isPremium()) return; // step 3 is already trying another way
-    video.params = withNoAds(video.params);
+    if (way === 0) video.params = withNoAds(video.params);
+    else if (WAYS[way]) video.params = WAYS[way];
     asked.set(video.videoId, Date.now());
   }
+  // Other ways to ask, for step 5. The one that helped is kept for the next videos.
+  // 0: as above, 1 and 2: parameters that uBlock Origin uses as well, 3: exactly as the page does. The last two bring ads
+  // again, and YouTube may hold the video back when they are removed.
+  const WAYS = ['', 'eAFgAQ', 'oAEBogYBLg', ''];
+  let way = 0;
   // Such a video would start without sound, like a preview. Real previews of other videos stay silent.
   const asked = new Map(); // video -> time of the request
   function keepSound(answer) {
@@ -178,9 +185,39 @@
     document.getElementById('movie_player')?.playVideo?.();
   }
 
+  // The message can also stand in the place of the video. Then the server has sent no video at all, and closing the message
+  // would leave a black box: the video has to be requested again. Each way is tried once, then the message stays.
+  let refused, refusedId = '', tries = 0;
+  function passWall() {
+    const player = document.getElementById('movie_player');
+    const answer = location.pathname === '/watch' ? player?.getPlayerResponse?.() : null;
+    const { status, errorScreen } = answer?.playabilityStatus ?? {};
+    // The page does not notice that the video plays now: it keeps the message in front of it. See youtube.css.
+    const covered = status === 'OK' && [...walls].some((w) => w.closest('#error-screen:not([hidden])'));
+    if (covered !== document.documentElement.hasAttribute('data-adshield-wall')) {
+      document.documentElement.toggleAttribute('data-adshield-wall', covered);
+      if (covered && player.getPlayerState?.() === 2) player.playVideo?.(); // 2: paused behind the message
+    }
+
+    if (!errorScreen?.enforcementMessageViewModel || answer === refused || typeof player.loadVideoById !== 'function') return;
+    refused = answer; // the same answer is looked at only once
+    const query = new URLSearchParams(location.search), id = query.get('v');
+    if (!id) return;
+    if (id !== refusedId) { refusedId = id; tries = 0; }
+    if (++tries > WAYS.length) return;
+    way = (way + 1) % WAYS.length;
+    player.loadVideoById(id, answer.playerConfig?.playbackStartConfig?.startSeconds || seconds(query.get('t')));
+  }
+  // "90", "90s" or "1h2m3s"
+  function seconds(time) {
+    const [, h = 0, m = 0, s = 0] = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/.exec(time ?? '') ?? [];
+    return h * 3600 + m * 60 + +s || undefined;
+  }
+
   const players = document.getElementsByClassName('html5-video-player'); // live: the page is not searched every time
   setInterval(() => {
     closeWall();
+    passWall();
     const player = players[0];
     const video = player?.querySelector('video');
     if (!video) return;

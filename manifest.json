@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AdShield AdBlocker – Block Ads, Trackers & Pop-ups",
   "short_name": "AdShield",
-  "version": "3.12.0",
+  "version": "3.12.1",
   "description": "Free, private ad blocker for Chrome. Blocks ads, video ads, pop-ups, trackers and cookie banners. No account, no data collection.",
   "homepage_url": "https://github.com/vensemble/adshield",
   "minimum_chrome_version": "121",

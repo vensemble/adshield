@@ -91,15 +91,16 @@
   // The server sends the video first and the rest of the page up to half a second later, and the player starts with the
   // first part. So the answer is not collected and read as a whole: the names of ads are changed while it passes through,
   // and the player does not find them.
-  const NAMES = new RegExp(`"(?:${AD_KEYS.join('|')})"(?=\\s*:)|"muteOnStart"(?=\\s*:)|"videoDetails"\\s*:\\s*\\{\\s*"videoId"\\s*:\\s*"([\\w-]+)"`, 'g');
+  const NAMES = new RegExp(`"(?:${AD_KEYS.join('|')})"(?=\\s*:)|"muteOnStart"(?=\\s*:)|"enforcementMessageViewModel"(?=\\s*:)|"videoDetails"\\s*:\\s*\\{\\s*"videoId"\\s*:\\s*"([\\w-]+)"`, 'g');
   // The end of a piece that may be the start of such a name. Nothing else is kept back: the player waits for every bracket.
-  const CUT = /"(?:[a-zA-Z]{0,22}"?\s*|videoDetails"\s*:\s*(?:\{\s*(?:"[a-zA-Z]{0,7}(?:"\s*(?::\s*(?:"[\w-]{0,20}"?)?)?)?)?)?)$/;
+  const CUT = /"(?:[a-zA-Z]{0,27}"?\s*|videoDetails"\s*:\s*(?:\{\s*(?:"[a-zA-Z]{0,7}(?:"\s*(?::\s*(?:"[\w-]{0,20}"?)?)?)?)?)?)$/;
   function withoutAds() {
     const decoder = new TextDecoder(), encoder = new TextEncoder();
     let rest = '', video = '';
     const change = (text) => text.replace(NAMES, (name, id) => {
       if (id) { video = id; return name; }
       if (name === '"muteOnStart"') return Date.now() - asked.get(video) < 15000 ? '"no_mute"' : name;
+      if (name === '"enforcementMessageViewModel"') { hurry(); return name; } // step 5 has work to do
       return '"no_ads"';
     });
     return new TransformStream({
@@ -138,7 +139,8 @@
       set(v) {
         const hasAds = isObject(v) && ['adPlacements', 'adSlots', 'playerAds'].some((k) => k in v);
         initial = prune(v);
-        if (hasAds) startAgain(v);
+        if (isWall(v)) hurry();
+        else if (hasAds) startAgain(v);
       },
     });
   } catch { /* already defined by the page */ }
@@ -148,12 +150,14 @@
   // If YouTube changes and no way helps, the video must not start over for ever: it begins after about 20 seconds instead.
   const MAX_RELOADS = 5;
   const limited = new WeakSet();
+  let asking = false; // step 5 counts on its own
   function limitReloads(player) {
     if (limited.has(player) || typeof player.loadVideoById !== 'function') return;
     limited.add(player);
     let last = '', count = 0;
     player.addEventListener('playing', () => { count = 0; }, true);
     wrap(player, 'loadVideoById', (fn, self, args) => {
+      if (asking) return Reflect.apply(fn, self, args);
       const id = String(args[0]?.videoId ?? args[0]);
       count = id === last ? count + 1 : 1;
       last = id;
@@ -186,27 +190,50 @@
   }
 
   // The message can also stand in the place of the video. Then the server has sent no video at all, and closing the message
-  // would leave a black box: the video has to be requested again. Each way is tried once, then the message stays.
-  let refused, refusedId = '', tries = 0;
+  // would leave a black box: the video has to be requested again. Each way is tried once, then the message is shown.
+  // Until then youtube.css hides it and shows the player, so that it does not flash. The page itself does not notice that
+  // the video plays again and would keep the message in front of it.
+  const isWall = (answer) => !!answer?.playabilityStatus?.errorScreen?.enforcementMessageViewModel;
+  let refused, refusedAt = 0, refusedId = '', tries = 0, repeats = 0, sentAt = 0, covered = false;
   function passWall() {
     const player = document.getElementById('movie_player');
     const answer = location.pathname === '/watch' ? player?.getPlayerResponse?.() : null;
-    const { status, errorScreen } = answer?.playabilityStatus ?? {};
-    // The page does not notice that the video plays now: it keeps the message in front of it. See youtube.css.
-    const covered = status === 'OK' && [...walls].some((w) => w.closest('#error-screen:not([hidden])'));
-    if (covered !== document.documentElement.hasAttribute('data-adshield-wall')) {
-      document.documentElement.toggleAttribute('data-adshield-wall', covered);
-      if (covered && player.getPlayerState?.() === 2) player.playVideo?.(); // 2: paused behind the message
-    }
-
-    if (!errorScreen?.enforcementMessageViewModel || answer === refused || typeof player.loadVideoById !== 'function') return;
-    refused = answer; // the same answer is looked at only once
+    const status = answer?.playabilityStatus?.status, wall = isWall(answer);
     const query = new URLSearchParams(location.search), id = query.get('v');
-    if (!id) return;
-    if (id !== refusedId) { refusedId = id; tries = 0; }
-    if (++tries > WAYS.length) return;
-    way = (way + 1) % WAYS.length;
-    player.loadVideoById(id, answer.playerConfig?.playbackStartConfig?.startSeconds || seconds(query.get('t')));
+    // While the page goes to another video, the player and the address can name different ones for a moment.
+    if (wall && id && typeof player.loadVideoById === 'function' && (player.getVideoData?.()?.video_id || id) === id) {
+      const now = Date.now(), isNew = answer !== refused; // the same answer is counted only once
+      if (isNew) {
+        refused = answer;
+        refusedAt = now;
+        repeats = 0;
+        if (id !== refusedId) { refusedId = id; tries = 0; }
+        if (++tries <= WAYS.length) way = (way + 1) % WAYS.length;
+      }
+      // A request replaces the answer at once. If the old one is still there, the page has dropped the request: once more.
+      if (tries <= WAYS.length && (isNew || (now - sentAt > 200 && ++repeats <= 5))) {
+        sentAt = now;
+        asking = true; // not stopped by the limit of step 3
+        try { player.loadVideoById(id, answer.playerConfig?.playbackStartConfig?.startSeconds || seconds(query.get('t'))); } finally { asking = false; }
+      }
+    }
+    // The message is shown where nothing is tried, when nothing helped, and when the video cannot be played for another reason.
+    const gaveUp = wall && answer === refused && (tries > WAYS.length || Date.now() - refusedAt > 5000);
+    const show = location.pathname !== '/watch' || gaveUp || (!!status && status !== 'OK' && !wall);
+    if (show !== document.documentElement.hasAttribute('data-adshield-wall')) document.documentElement.toggleAttribute('data-adshield-wall', show);
+
+    const before = covered;
+    covered = status === 'OK' && [...walls].some((w) => w.closest('#error-screen:not([hidden])'));
+    if (covered && !before && player.getPlayerState?.() === 2) player.playVideo?.(); // 2: paused behind the message
+  }
+  // After a refusal every moment counts: for a few seconds the player is looked at much more often.
+  let hurryFrom = 0, hurryTimer = 0;
+  function hurry() {
+    hurryFrom = Date.now();
+    hurryTimer ||= setInterval(() => {
+      passWall();
+      if (Date.now() - hurryFrom > 8000 || (covered && refusedAt >= hurryFrom)) { clearInterval(hurryTimer); hurryTimer = 0; }
+    }, 20);
   }
   // "90", "90s" or "1h2m3s"
   function seconds(time) {

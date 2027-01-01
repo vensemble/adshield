@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.12.2
+
+The YouTube message about ad blockers no longer flashes before a video.
+
+- **No flash.** The message was visible for about 0.3 s before the video came back. Now the player is shown from the start, and the message only if nothing helps
+- **The video is requested again sooner:** 0.07 s after the refusal instead of 0.20 s (median of 8 videos, with a simulated refusal)
+- A request that YouTube drops while it goes to another video is repeated
+
 ## 3.12.1
 
 Videos that YouTube replaces with its message about ad blockers.

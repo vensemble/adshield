@@ -37,10 +37,11 @@ ytd-merch-shelf-renderer,
   display: none !important;
 }
 
-/* The message about ad blockers stays in front of a video that plays again. youtube.js sets the attribute only then. */
-html[data-adshield-wall] #error-screen:has(ytd-enforcement-message-view-model) {
+/* The message about ad blockers in the place of a video: youtube.js requests the video again. Meanwhile, and when the video
+   plays, the player is shown instead. The attribute is set when the message has to be seen. */
+html:not([data-adshield-wall]) #error-screen:has(ytd-enforcement-message-view-model) {
   display: none !important;
 }
-html[data-adshield-wall] :is(ytd-watch-flexy, ytd-watch-grid, ytd-watch-fixie, ytd-watch-learning-journey) :is(#player-container-outer, #player-container, #cinematics-container) {
+html:not([data-adshield-wall]) :is(ytd-watch-flexy, ytd-watch-grid, ytd-watch-fixie, ytd-watch-learning-journey):has(#error-screen ytd-enforcement-message-view-model) :is(#player-container-outer, #player-container, #cinematics-container) {
   visibility: visible !important;
 }
